@@ -1,8 +1,4 @@
 # WorkProof demo
-Free, static, no server.
-
-1. Create a public GitHub repository and upload these files.
-2. Settings > Pages > Deploy from a branch > main / root > Save.
-3. Share `.../employer.html` or `.../candidate.html`.
-
-Demo only: data stays in each browser, links carry tasks, hand-ins and results between devices, there are no accounts, and puzzle answers are visible in the source. Do not enter real personal or company data.
+The real WorkProof screens, with the server compiled to run inside the browser. Test accounts, password test1234:
+test-employer, test-cand-a, test-cand-b, and at #admin: test-staff, test-assessor, test-assessor2, test-admin.
+Each phone keeps its own copy. Do not enter real data.
