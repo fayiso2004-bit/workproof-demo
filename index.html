@@ -357,7 +357,7 @@ label.gd-switch{display:flex;gap:10px;align-items:flex-start;margin:4px 0 12px;c
 <nav id="bnav" aria-label="Main" hidden></nav>
 <div id="scrim" onclick="closeDrawer()"></div><div id="drawer" role="dialog" aria-label="All sections"></div>
 <div id="gd"></div><div id="popup" aria-live="polite"></div><div id="toast" role="status" aria-live="polite"></div>
-<script src="seed.js"></script><script src="shim.js?v=9"></script><script src="wp.js"></script>
+<script src="seed.js"></script><script src="shim.js?v=14"></script><script src="wp.js"></script>
 <script>
 const ALLTABS={home:"Dashboard",puzzles:"Puzzles",library:"Library",trials:"Trials",candidate:"My profile",comps:"Competitions",review:"Review queue",assessor:"Trial scoring",ingest:"Review contributions",libreview:"Library & pictures",knowledge:"Contributions",employer:"Employer",solutions:"Solutions library",learning:"Learning loop",admin:"Administrator"};
 const ROLETABS={candidate:["home","trials","puzzles","library","candidate","comps"],employer:["home","employer"],staff:["home","review","assessor","comps","library","employer","learning"],admin:["home","review","assessor","comps","employer","learning","admin"],assessor:["home","knowledge","libreview","assessor","learning"]};
@@ -1568,7 +1568,7 @@ function guide(k,auto){k=k||gdKey();const g=gdFind(k);if(!g)return;gdOpenKey=k;c
  <div class="gd-body">${gdBody(g)}</div>
  <div class="gd-foot"><button class="a" onclick="gdClose()">${ME?'Got it, open '+esc(pg):'Got it'}</button>${ME?`<button class="s" onclick="gdClose();helpCentre()">All guides</button>`:''}
  ${auto?`<button class="linkbtn" onclick="gdSet(false);gdClose()">Don’t show guides on new pages</button>`:''}<small class="mut">Open this guide again with the <b>?</b> button at the top.</small></div>`)}
-function guideAuto(){return;try{if(typeof navigator!='undefined'&&navigator.webdriver)return;if(!gdOn())return;const k=gdKey();if(gdOpenKey===k)return;if(!gdFind(k)||gdSeen(k))return;guide(k,true)}catch(e){}}
+function guideAuto(){try{if(typeof navigator!='undefined'&&navigator.webdriver)return;if(!gdOn())return;const k=gdKey();if(gdOpenKey===k)return;if(!gdFind(k)||gdSeen(k))return;guide(k,true)}catch(e){}}
 function gdSet(on){try{localStorage.setItem('wp_guides',on?'on':'off')}catch(e){}toast(on?'✓ Page guides are on. Each page shows its guide the first time you open it.':'✓ Page guides are off. Turn them on again from your account menu.');if(ME)whoBox()}
 function gdReset(){try{const ks=[];for(let i=0;i<localStorage.length;i++){const x=localStorage.key(i);if(x&&x.indexOf('wp_gseen:'+(ME?ME.id:'device')+':')==0)ks.push(x)}ks.forEach(x=>localStorage.removeItem(x));localStorage.setItem('wp_guides','on')}catch(e){}toast('✓ Every page will show its guide again the next time you open it.');if(ME)whoBox()}
 /* Help centre: every guide for your account type, opened from the account menu */

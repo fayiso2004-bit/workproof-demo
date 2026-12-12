@@ -12,22 +12,41 @@ function call(method,url,body,J=MJ){const head=enc.encode(`${method} ${url} HTTP
  let i=0;while(i<res.length-3&&!(res[i]==13&&res[i+1]==10&&res[i+2]==13&&res[i+3]==10))i++;const h=dec.decode(res.subarray(0,i)).split('\r\n'),H=new Headers();
  for(const l of h.slice(1)){const k=l.indexOf(':'),name=l.slice(0,k),v=l.slice(k+1).trim();if(/^set-cookie$/i.test(name)){const c=v.split(';')[0];J.v=/=$/.test(c)?'':c}else H.append(name,v)}
  return new Response(res.slice(i+4),{status:+h[0].split(' ')[1],headers:H})}
+const PZTIPS={easy:'Quick knowledge puzzles take about two minutes and add to the Knowledge level on your profile.',medium:'Applied puzzles ask you to use what you know on a real situation, and they build the Applied understanding level on your profile.',hard:'Harder puzzles show employers you can reason through a problem, not just recall facts. Your best result counts.'};
+async function synthCard(c,lastKind){let done=[];try{done=JSON.parse(sessionStorage.getItem('wpPopDone')||'[]')}catch(e){}
+ const lib=await(await call('GET','/api/library?c='+encodeURIComponent(c),new Uint8Array(0))).json().catch(()=>[]),pz=await(await call('GET','/api/puzzles?c='+encodeURIComponent(c),new Uint8Array(0))).json().catch(()=>[]);
+ const libs=(Array.isArray(lib)?lib:[]).map((x,i)=>({x,id:9000+i})).filter(o=>!done.includes(o.id)&&o.x.body&&!o.x.internal),pzs=(Array.isArray(pz)?pz:[]).map((x,i)=>({x,id:9500+i})).filter(o=>!done.includes(o.id)&&BEST.test(o.x.id));
+ const rnd=a=>a[Math.floor(Math.random()*a.length)],wantLib=lastKind!='lib';
+ const o=(wantLib?rnd(libs):rnd(pzs))||rnd(libs)||rnd(pzs);if(!o)return null;
+ if(o.id<9500){const s=String(o.x.body).replace(/\s+/g,' ').trim(),first=(s.match(/^.{20,220}?[.!?](\s|$)/)||[s.slice(0,180)])[0].trim();
+  return{packId:o.id,kind:'did_you_know',message:'Did you know? '+first,library:{id:o.x.id,title:o.x.title}}}
+ return{packId:o.id,kind:'did_you_know',message:'Did you know? '+(PZTIPS[o.x.difficulty]||PZTIPS.medium),puzzle:{id:o.x.id,done:false}}}
+const uiBusy=()=>{try{const a=document.activeElement;return !!(document.getElementById('wpModal')||guideOpen()||document.getElementById('wpPill')||(a&&['INPUT','SELECT','TEXTAREA'].includes(a.tagName))||(typeof play!='undefined'&&play)||(typeof formDirty=='function'&&formDirty()))}catch(e){return false}};
 window.fetch=async(u,o={})=>{if(typeof u!='string'||!/^\/(api|auth)\//.test(u))return real(u,o);await ready;
  const body=o.body?new Uint8Array(await new Response(o.body).arrayBuffer()):new Uint8Array(0),m=o.method||'GET',url=new URL(u,'http://x');
  if(m=='POST'&&url.pathname=='/auth/login')return await demoLogin(body);
+ if(m=='POST'&&url.pathname=='/api/popup/seen'){const pk=+(new URLSearchParams(dec.decode(body)).get('pack'));if(pk>=9000){let d=[];try{d=JSON.parse(sessionStorage.getItem('wpPopDone')||'[]')}catch(e){}d.push(pk);sessionStorage.setItem('wpPopDone',JSON.stringify(d));sessionStorage.removeItem('wpPopCard');return JR({ok:true})}}
  const r=call(m,url.pathname+url.search,body);
  if(m=='GET'&&url.pathname=='/api/profile'&&r.ok){const x=await profileFor(url,r);if(x)return x}
  if(m=='GET'&&url.pathname=='/api/coach'&&r.ok){const x=await coachFor(url,r);if(x)return x}
  if(m=='POST'&&url.pathname=='/api/puzzle/submit'&&r.ok)trackPuzzle(r.clone());
- if(m=='GET'&&url.pathname=='/api/popups'&&r.ok){try{const L=await r.clone().json();if(Array.isArray(L)&&L.length){
-  const keep=L.filter(x=>x.kind!='new_puzzles'),drop=L.filter(x=>x.kind=='new_puzzles');
-  for(const x of drop)call('POST','/api/popup/seen',enc.encode('pack='+x.packId));if(drop.length)sync(false);
-  // "Did you know" cards: none in the first 2 minutes of a session, then at most 2 in that session
+ if(m=='GET'&&url.pathname=='/api/popups'&&r.ok){try{const L=await r.clone().json();if(Array.isArray(L)){
+  const drop=L.filter(x=>x.kind=='new_puzzles');for(const x of drop)call('POST','/api/popup/seen',enc.encode('pack='+x.packId));if(drop.length)sync(false);
+  // "Did you know" cards are calm: none in the first 100 s, then spaced further and further apart (100, 150, 240, 360 s), at most 4 a session,
+  // never while a guide, a pop-up, a typed box or a puzzle is open, and alternating between a library fact and a puzzle to try.
+  const keep=L.filter(x=>x.kind!='new_puzzles');
   const since=+sessionStorage.getItem('wpSince')||(sessionStorage.setItem('wpSince',Date.now()),Date.now());
   let shown=[];try{shown=JSON.parse(sessionStorage.getItem('wpPopShown')||'[]')}catch(e){}
-  const first=keep[0];if(!first||Date.now()-since<120000)return JR([]);
-  if(!shown.includes(first.packId)){if(shown.length>=2)return JR([]);shown.push(first.packId);sessionStorage.setItem('wpPopShown',JSON.stringify(shown))}
-  return JR([first])}}catch(e){}}
+  const cur=keep.find(x=>shown.includes(x.packId));if(cur)return JR([cur]);
+  let sc=null;try{sc=JSON.parse(sessionStorage.getItem('wpPopCard')||'null')}catch(e){}if(sc)return JR([sc]);
+  const GAPS=[100,150,240,360],last=+sessionStorage.getItem('wpPopLast')||0,n=shown.length;
+  if(n>=4||Date.now()-since<GAPS[0]*1000||(last&&Date.now()-last<GAPS[Math.min(n,3)]*1000)||uiBusy())return JR([]);
+  const lk=sessionStorage.getItem('wpPopKind')||'';let pick=keep.find(x=>(x.library?'lib':'pz')!=lk)||keep[0];
+  if(!pick)pick=await synthCard(url.searchParams.get('c')||viewerId(),lk);
+  if(!pick)return JR([]);
+  shown.push(pick.packId);sessionStorage.setItem('wpPopShown',JSON.stringify(shown));sessionStorage.setItem('wpPopLast',Date.now());sessionStorage.setItem('wpPopKind',pick.library?'lib':'pz');
+  if(pick.packId>=9000)sessionStorage.setItem('wpPopCard',JSON.stringify(pick));
+  return JR([pick])}}catch(e){console.warn('popups',e)}}
  if(u.startsWith('/auth/login')&&r.ok){const t=await r.clone().text();if(jar&&!/"ok":\s*false/.test(t))sessionStorage.wpLogin=dec.decode(body)}
  if(u.startsWith('/auth/logout'))delete sessionStorage.wpLogin;
  if(m=='POST')sync(false);
@@ -89,7 +108,8 @@ async function simTick(){if(simBusy||document.hidden||guidedBusy||!role()||Date.
 const role=()=>{try{return ME.role}catch(e){return''}};
 const cnt=k=>{try{return+sessionStorage.getItem(k)||0}catch(e){return 0}},bump=k=>{try{sessionStorage.setItem(k,cnt(k)+1)}catch(e){}};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function modal(...a){while(document.getElementById('wpModal'))await wait(400);return modal0(...a)}
+const guideOpen=()=>{const g=document.getElementById('gd');return !!(g&&g.classList.contains('open'))};
+async function modal(...a){while(document.getElementById('wpModal')||guideOpen())await wait(400);return modal0(...a)}
 function modal0(tag,title,html,buttons){return new Promise(res=>{const o=document.createElement('div');o.id='wpModal';o.style.cssText='position:fixed;inset:0;z-index:100;background:rgba(15,20,30,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif';
  const c=document.createElement('div');c.style.cssText='background:#fff;color:#1b2430;border-radius:18px;max-width:420px;width:100%;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:85vh;overflow:auto';
  c.innerHTML='<div style="display:inline-block;font:700 11px system-ui;background:#e7e9ff;color:#3b3fb5;border-radius:99px;padding:3px 9px;margin-bottom:8px">'+tag+'</div><div style="font:700 18px system-ui;margin-bottom:8px">'+title+'</div><div style="font-size:14px;line-height:1.5;color:#3a4553">'+html+'</div>';
@@ -101,6 +121,7 @@ const mark=sc=>'<b style="font-size:18px">'+sc+'/100</b>';
 async function demoEmployer(msg,title){if(cnt('wp_demoE')>=6||guidedBusy)return;bump('wp_demoE');guidedBusy=true;try{
  const id=(msg.match(/TR-T\d+/)||[])[0];if(!id)return;const tid='TEST-T-'+id;
  await modal('DEMO','Trial submitted','<b>'+esc(title)+'</b><br><br>On the real platform a person checks it first. Here it is approved in a few seconds, then candidates do the work for you, so you can see what happens next.',[['Show me','go',1]]);
+ try{pickSec('trials')}catch(e){}
  await simApi('test-staff','POST','/api/escalation',{id,pass:'1'});refresh();say('Approved. Your trial is open to candidates.');await wait(6000);
  const names=[];for(const c of ['test-cand-a','test-cand-b','test-cand']){const t=TEXTS[Math.floor(Math.random()*TEXTS.length)](title);const r=await simApi(c,'POST','/api/trial/submit',{id:tid,text:t});if(r.ok){names.push(c);say('Candidate '+names.length+' handed in their work');refresh();await wait(4000)}}
  await modal('DEMO',names.length+' candidates handed in','Their work is in. You see them as Candidate 1, 2, 3: never names. A person now assesses each one.<br><br>'+names.map((n,i)=>'Candidate '+(i+1)+' · <i>waiting for assessment</i>').join('<br>'),[['Wait for the marks','go',1]]);
@@ -122,11 +143,10 @@ async function candGuided(){if(guidedBusy)return;guidedBusy=true;try{
 }finally{guidedBusy=false}}
 
 // ---- Employer flow: post a sample trial through the real screen; demoEmployer then plays out approval, hand-ins and marks.
-async function empGuided(){if(guidedBusy)return;const t=await pickTrial();if(!t){say('No sample trial left to post');return}
- try{go('home')}catch(e){}
- const r=await(await window.fetch('/api/employer/trial',{method:'POST',body:new URLSearchParams({...t,company:(typeof ME!='undefined'&&ME&&ME.name)||'Acme'})})).json();
- if(!r.ok)say(r.message||'Could not post the sample trial')}
-async function empOffer(){if(guidedBusy)return;const v=await modal('DEMO','Welcome, employer','Want to see what happens after you post a trial? A sample one is posted for you, approved, candidates hand in work and a person marks it, all in about a minute.',[['Not now','no'],['Post a sample trial','yes',1]]);if(v=='yes')await empGuided()}
+async function empGuided(){if(guidedBusy)return;try{go('employer');await wait(500);pickSec('post')}catch(e){}
+ for(let i=0;i<20&&!document.querySelector('button[onclick="postTrialA()"]');i++)await wait(300);
+ pointAt('Press Post trial and it fills in for you','button[onclick="postTrialA()"]')}
+async function empOffer(){if(guidedBusy)return;const v=await modal('DEMO','Welcome, employer','Want to see what happens after you post a trial? Press Post trial and a sample is filled in for you. Then it is approved, candidates hand in work and a person marks it, all in about a minute. Nothing is really published.',[['Not now','no'],['Take me there','yes',1]]);if(v=='yes')await empGuided()}
 
 // ---- The viewer's own waiting work gets marked quickly, with a pop-up (candidate: own hand-ins; employer: hand-ins on own trials)
 const firstSeen={};let scoring=false;
@@ -147,12 +167,34 @@ async function viewerScore(){if(scoring||document.hidden||guidedBusy)return;cons
 let lastTouch=0;['touchstart','touchmove','wheel'].forEach(e=>window.addEventListener&&window.addEventListener(e,()=>{lastTouch=Date.now()},{passive:true}));
 function patchApp(){if(typeof window.go!='function'||window.go.__wp)return;const og=window.go;
  const g=function(k){const r=og.apply(this,arguments);for(const t of[300,900,1800])setTimeout(()=>{if(Date.now()-lastTouch>1500&&window.scrollY>0)window.scrollTo(0,0)},t);return r};g.__wp=1;window.go=g}
-function patchHandIn(){if(typeof window.submitTrial!='function'||window.submitTrial.__wp)return;const orig=window.submitTrial;
- const w=async function(id){const box=document.getElementById('tw'),has=box&&box.value.trim().length>=20;let title='this trial';try{title=trialOpen.title||title}catch(e){}
-  const v=has?await modal('HAND IN','Hand in your work?','You can hand in only once for this trial.',[['Cancel','no'],['Hand in','yes',1]])
-   :await modal('DEMO','Submit demo evidence','Your answer box is empty. Fill it with demo evidence and hand it in, then see how it gets marked. It takes about 20 seconds here.',[['Cancel','no'],['Submit demo evidence','yes',1]]);
-  if(v!='yes')return;if(!has&&box)box.value=TXT(title);
-  const oc=window.confirm;window.confirm=()=>true;try{return await orig(id)}finally{window.confirm=oc}};w.__wp=1;window.submitTrial=w}
+
+// ---- Demo fill: nothing is sent anywhere. When someone presses a real submit button on an empty form, offer to fill it in,
+// fill every box, then point (with a floating button) at the real submit button.
+(()=>{const st=document.createElement('style');st.textContent='@keyframes wpPulse{0%,100%{box-shadow:0 0 0 0 rgba(59,63,181,.55)}50%{box-shadow:0 0 0 10px rgba(59,63,181,0)}}.wp-target{outline:3px solid #3b3fb5!important;outline-offset:3px;border-radius:10px;animation:wpPulse 1.2s infinite}';(document.head||document.documentElement).appendChild(st)})();
+let pillTimer=0;
+function clearPill(){const p=document.getElementById('wpPill');if(p)p.remove();document.querySelectorAll('.wp-target').forEach(x=>x.classList.remove('wp-target'));clearInterval(pillTimer)}
+async function pointAt(text,sel){clearPill();while(guideOpen())await wait(300);const t=document.querySelector(sel);if(!t)return;t.classList.add('wp-target');
+ const p=document.createElement('button');p.id='wpPill';p.textContent=text+' ↓';
+ p.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:66px;z-index:90;max-width:92vw;font:700 14px system-ui,sans-serif;color:#fff;background:#3b3fb5;border:0;border-radius:99px;padding:11px 18px;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer';
+ p.onclick=()=>{const e=document.querySelector(sel);if(e)e.scrollIntoView({behavior:'smooth',block:'center'})};(document.body||document.documentElement).appendChild(p);
+ t.scrollIntoView({behavior:'smooth',block:'center'});t.addEventListener('click',clearPill,{once:true});
+ pillTimer=setInterval(()=>{if(!document.querySelector(sel))clearPill()},800)}
+const val=(id,v)=>{const e=document.getElementById(id);if(!e)return;if(e.tagName=='SELECT'){const o=Array.from(e.options).find(x=>x.value==v||x.text==v);if(o)e.value=o.value}else e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
+const emptyId=id=>{const e=document.getElementById(id);return !e||e.value.trim().length<(id=='tw'?20:3)};
+const DEMO_B={prob:'The compressed air line to our packing station loses pressure every afternoon and the machines slow down. The compressor runs all day, the receiver drain is rarely opened, and nobody has checked the line for leaks in over a year.',ch:'No spare compressor. The plant cannot stop for more than an hour at a time. Staff have no leak detection equipment.',out:'Stable pressure all shift, a leak survey with a ranked repair list, and a simple weekly check the operators can do.',con:'Budget under USD 1 500. Work must be done outside production hours. Must follow the site safety rules.'};
+const FORMS={
+ submitTrial:{empty:()=>emptyId('tw'),title:'Fill in demo evidence?',msg:'Your answer box is empty. Nothing you do here is really sent anywhere. Want demo evidence filled in so you can see the whole flow?',btn:'Fill it in',
+  fill:()=>{let t='this trial';try{t=trialOpen.title||t}catch(e){}val('tw',TXT(t));val('tl','https://example.com/demo-photo-of-my-work (demo link)')},sel:()=>'button[onclick^="submitTrial"]',next:'Filled in. Now press Hand in'},
+ postTrialA:{empty:()=>emptyId('a_title')||emptyId('a_task'),title:'Fill in a sample trial?',msg:'The form is empty. Nothing here is really published. Want a sample trial filled in so you can see what happens next?',btn:'Fill it in',
+  fill:async()=>{const t=await pickTrial();if(!t)return;val('a_title',t.title);val('a_industry',t.industry);val('a_skills',t.skills);val('a_task',t.task);val('a_del',t.deliverables);val('a_crit',t.criteria);val('a_days',t.days);if(emptyId('a_co'))val('a_co',(typeof ME!='undefined'&&ME&&ME.name)||'Acme Utilities (demo)')},sel:()=>'button[onclick="postTrialA()"]',next:'Filled in. Now press Post trial'},
+ sendProblemB:{empty:()=>emptyId('b_prob'),title:'Fill in a sample problem?',msg:'The form is empty. Nothing here is really sent. Want a sample problem filled in?',btn:'Fill it in',
+  fill:()=>{val('b_prob',DEMO_B.prob);val('b_ind','Mechanical Engineering');val('b_ch',DEMO_B.ch);val('b_out',DEMO_B.out);val('b_con',DEMO_B.con);if(emptyId('b_co'))val('b_co',(typeof ME!='undefined'&&ME&&ME.name)||'Acme Utilities (demo)')},sel:()=>'button[onclick="sendProblemB()"]',next:'Filled in. Now press Send problem'}};
+function patchHandIn(){for(const[n,c]of Object.entries(FORMS)){const orig=window[n];if(typeof orig!='function'||orig.__wp)continue;
+ const w=async function(...a){if(c.empty()){const v=await modal('DEMO',c.title,c.msg,[['Cancel','no'],[c.btn,'yes',1]]);if(v!='yes')return;await c.fill();pointAt(c.next,c.sel());return}
+  clearPill();
+  if(n=='submitTrial'){const v=await modal('HAND IN','Hand in your work?','You can hand in only once for this trial. In this demo nothing leaves your phone.',[['Cancel','no'],['Hand in','yes',1]]);if(v!='yes')return;
+   const oc=window.confirm;window.confirm=()=>true;try{return await orig.apply(this,a)}finally{window.confirm=oc}}
+  return orig.apply(this,a)};w.__wp=1;window[n]=w}}
 
 // ---- Demo button and first-visit pop-up
 let roleSince=0,lastRole='';
