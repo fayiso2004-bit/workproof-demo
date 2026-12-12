@@ -19,6 +19,8 @@ window.fetch=async(u,o={})=>{if(typeof u!='string'||!/^\/(api|auth)\//.test(u))r
  if(m=='GET'&&url.pathname=='/api/profile'&&r.ok){const x=await profileFor(url,r);if(x)return x}
  if(m=='GET'&&url.pathname=='/api/coach'&&r.ok){const x=await coachFor(url,r);if(x)return x}
  if(m=='POST'&&url.pathname=='/api/puzzle/submit'&&r.ok)trackPuzzle(r.clone());
+ if(m=='GET'&&url.pathname=='/api/popups'&&r.ok){try{const L=await r.clone().json();if(Array.isArray(L)&&L.length){const keep=L.filter(x=>x.kind!='new_puzzles'),drop=L.filter(x=>x.kind=='new_puzzles').concat(keep.slice(1));
+  for(const x of drop)call('POST','/api/popup/seen',enc.encode('pack='+x.packId));if(drop.length)sync(false);return JR(keep.slice(0,1))}}catch(e){}}
  if(u.startsWith('/auth/login')&&r.ok){const t=await r.clone().text();if(jar&&!/"ok":\s*false/.test(t))sessionStorage.wpLogin=dec.decode(body)}
  if(u.startsWith('/auth/logout'))delete sessionStorage.wpLogin;
  if(m=='POST')sync(false);
@@ -71,7 +73,7 @@ async function simScore(){if(Date.now()-simLastScore<25000)return false;const a=
  if(!f.ok)return false;simLastScore=Date.now();
  const l=await simApi(due.candidate,'GET','/api/trials');const t=(l.trials||[]).find(x=>x.id==due.trial);const title=t?t.title:'a trial';
  say(due.candidate==me?'Your result is in for "'+title+'": '+score+'/100, verified by a person':'An assessor scored a hand-in for "'+title+'"');refresh();return true}
-async function simTick(){if(simBusy||document.hidden||guidedBusy)return;simBusy=true;try{dot();simN++;
+async function simTick(){if(simBusy||document.hidden||guidedBusy||!role()||Date.now()-roleSince<20000)return;simBusy=true;try{dot();simN++;
  if((simN==1||simN%6==3)&&simPosted<POOL.length&&await simPost())simPosted++;
  else if(simN%3==1)await simSubmit();
  await simScore()}catch(e){console.warn('live',e)}finally{simBusy=false}}
@@ -183,7 +185,7 @@ async function demoLogin(body){
  if(!j.ok&&isT&&pw==='test1234'&&(door==''||door=='candidate'||door=='employer')){
   const role=door=='employer'?'employer':'candidate';
   const c=await simApi('test-admin','POST','/auth/create',{id,name:typed,password:'test1234',role});
-  if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}}
+  if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}else return JR({ok:false,message:'Could not set up the demo account: '+(c.message||'try again')})}
  if(j.ok&&jar){sessionStorage.wpLogin=dec.decode(nb);
   if(isT&&j.me){try{if(j.me.role=='candidate'){const l=await simApi(id,'GET','/api/trials');if(!(l.trials||[]).some(x=>x.submitted))await seedCandidate(id)}
    else if(j.me.role=='employer'){const P=await simApi('test-staff','GET','/api/problems');if(!(Array.isArray(P)?P:[]).some(x=>x.owner==id))await seedEmployer(id,j.me.name||typed)}}catch(e){console.warn('seed',e)}}
