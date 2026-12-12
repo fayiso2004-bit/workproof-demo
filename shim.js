@@ -257,16 +257,18 @@ async function seedEmployer(sid,name){quiet=true;try{
 // ---- Sign-in: t-anything + test123 works on both sides; unknown t- names become new demo accounts
 async function demoLogin(body){
  const p=new URLSearchParams(dec.decode(body));const typed=(p.get('id')||'').trim(),low=typed.toLowerCase();let pw=p.get('password')||'';
- const isT=/^t-.+/.test(low),isTest=/^test-.+/.test(low);let id=typed;
- if(isT)id='test-'+low.slice(2).replace(/[^a-z0-9._-]/g,'-');else if(isTest)id=low;
+ const isTest=/^test-.+/.test(low),isT=!isTest&&!!low&&(/^t-.+/.test(low)||pw==='test123');let id=typed;
+ if(isT)id='test-'+low.replace(/^t-/,'').replace(/[^a-z0-9._-]/g,'-');else if(isTest)id=low;
  if((isT||isTest)&&(pw==='test123'||pw==='test1234'))pw='test1234';
- p.set('id',id);p.set('password',pw);const nb=enc.encode(p.toString());
+ p.set('id',id);p.set('password',pw);let nb=enc.encode(p.toString());
  let r=call('POST','/auth/login',nb),j=await r.clone().json().catch(()=>({}));
  const door=p.get('door')||'';
  if(!j.ok&&isT&&pw==='test1234'&&(door==''||door=='candidate'||door=='employer')){
   const role=door=='employer'?'employer':'candidate';
   const c=await simApi('test-admin','POST','/auth/create',{id,name:typed,password:'test1234',role});
-  if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}else return JR({ok:false,message:'Could not set up the demo account: '+(c.message||'try again')})}
+  if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}else{ // same name already used on the other door: give this door its own account
+   id+=role=='employer'?'-emp':'-cand';p.set('id',id);nb=enc.encode(p.toString());r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}));
+   if(!j.ok){const c2=await simApi('test-admin','POST','/auth/create',{id,name:typed,password:'test1234',role});if(c2.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}else return JR({ok:false,message:'Could not set up the demo account: '+(c2.message||'try again')})}}}
  if(j.ok&&jar){sessionStorage.wpLogin=dec.decode(nb);sessionStorage.setItem('wpSince',Date.now());sessionStorage.removeItem('wpPopShown');
   if(isT)try{Object.keys(localStorage).filter(k=>k.startsWith('wp_gseen:')).forEach(k=>localStorage.removeItem(k));localStorage.setItem('wp_guides','on')}catch(e){}
   if(isT&&j.me){try{if(j.me.role=='candidate'){const l=await simApi(id,'GET','/api/trials');if(!(l.trials||[]).some(x=>x.submitted))await seedCandidate(id)}

@@ -1,6 +1,8 @@
-# What is left to do (demo v11)
+# What is left to do (demo v12)
 
 Done in this version
+- No pop-up before sign-in.
+- The same name now works on both doors, with or without t- (password test123).
 - Hand in (and Post trial / Send problem): fill pop-up, then "Everything is filled in" pop-up with Submit, then assessed.
 - Fixed: the demo link was rejected, so a filled-in hand-in never actually submitted.
 - After a candidate result: "See my portfolio" or "Next", then a puzzle pop-up.
