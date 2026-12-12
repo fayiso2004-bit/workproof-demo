@@ -1,4 +1,4 @@
-const C='wp1',F=["./", "index.html", "admin.html", "employer.html", "candidate.html", "seed.js", "shim.js", "wp.js", "wp.wasm", "app.webmanifest", "icon-192.png", "icon-512.png"];
+const C='wp2',F=["./", "index.html", "admin.html", "employer.html", "candidate.html", "seed.js", "shim.js", "wp.js", "wp.wasm", "app.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 // newest copy when online, saved copy when offline

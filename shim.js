@@ -13,13 +13,18 @@ function call(method,url,body,J=MJ){const head=enc.encode(`${method} ${url} HTTP
  for(const l of h.slice(1)){const k=l.indexOf(':'),name=l.slice(0,k),v=l.slice(k+1).trim();if(/^set-cookie$/i.test(name)){const c=v.split(';')[0];J.v=/=$/.test(c)?'':c}else H.append(name,v)}
  return new Response(res.slice(i+4),{status:+h[0].split(' ')[1],headers:H})}
 window.fetch=async(u,o={})=>{if(typeof u!='string'||!/^\/(api|auth)\//.test(u))return real(u,o);await ready;
- const body=o.body?new Uint8Array(await new Response(o.body).arrayBuffer()):new Uint8Array(0),m=o.method||'GET',url=new URL(u,'http://x'),r=call(m,url.pathname+url.search,body);
+ const body=o.body?new Uint8Array(await new Response(o.body).arrayBuffer()):new Uint8Array(0),m=o.method||'GET',url=new URL(u,'http://x');
+ if(m=='POST'&&url.pathname=='/auth/login')return await demoLogin(body);
+ const r=call(m,url.pathname+url.search,body);
+ if(m=='GET'&&url.pathname=='/api/profile'&&r.ok){const x=await profileFor(url,r);if(x)return x}
+ if(m=='GET'&&url.pathname=='/api/coach'&&r.ok){const x=await coachFor(url,r);if(x)return x}
+ if(m=='POST'&&url.pathname=='/api/puzzle/submit'&&r.ok)trackPuzzle(r.clone());
  if(u.startsWith('/auth/login')&&r.ok){const t=await r.clone().text();if(jar&&!/"ok":\s*false/.test(t))sessionStorage.wpLogin=dec.decode(body)}
  if(u.startsWith('/auth/logout'))delete sessionStorage.wpLogin;
  if(m=='POST')sync(false);
  if(m=='POST'&&url.pathname=='/api/employer/trial'&&r.ok)r.clone().json().then(j=>{if(j&&j.ok)demoEmployer(j.message||'',new URLSearchParams(dec.decode(body)).get('title')||'your trial')}).catch(()=>{});
  // the demo shows only the strongest instant-feedback puzzles
- if(url.pathname=='/api/puzzles'&&r.ok){const L=await r.clone().json();if(Array.isArray(L))return new Response(JSON.stringify(L.filter(x=>BEST.test(x.id))),{headers:{'Content-Type':'application/json'}})}
+ if(url.pathname=='/api/puzzles'&&r.ok){const L=await r.clone().json();if(Array.isArray(L)){L.forEach(x=>{PZD[x.id]=x.difficulty})}if(Array.isArray(L))return new Response(JSON.stringify(L.filter(x=>BEST.test(x.id))),{headers:{'Content-Type':'application/json'}})}
  return r};
 const BEST=/^(PR-T1-P[1-4]|TEST-T-TR-T2-(P[5-8]|Q7)|pz-(calc|seq))$/;
 // pictures and file links are not fetch() calls: give them local copies
@@ -39,24 +44,26 @@ const TEXTS=[
  t=>`My answer for "${t}": the evidence points to a gradual fault that got worse after a recent change. I would confirm it with two simple measurements, compare against the normal values, and only then replace parts. Calculations are shown in the attached sheet; the action plan lists who does what and how we check that it worked.`,
  t=>`Approach to "${t}": (1) safe isolation, (2) gather facts and readings, (3) rank causes, (4) test the top cause without changing anything else, (5) fix, (6) verify under load, (7) write the maintenance change into the plan. The main cause I found was a small setting or condition that had drifted out of range, and the same thing can happen elsewhere on the site.`];
 const SIM_PW='password=test1234';
-const simJar={},simSeen={},simStart=Date.now();let simN=0,simPosted=0,simBusy=false,simLastScore=0;
+let quiet=false;const simJar={},simSeen={},simStart=Date.now();let simN=0,simPosted=0,simBusy=false,simLastScore=0;
 const simApi=async(who,m,u,o)=>{await ready;const J=simJar[who]||(simJar[who]={v:''});if(!J.v){const r=call('POST','/auth/login',enc.encode('id='+who+'&'+SIM_PW),J);if(!r.ok)return{}}
- const b=enc.encode(o?new URLSearchParams(o).toString():'');try{const r=call(m,u,b,J);const j=await r.json();if(m=='POST')sync(false);return j}catch(e){return{}}};
+ const b=enc.encode(o?new URLSearchParams(o).toString():'');try{const r=call(m,u,b,J);const j=await r.json();if(m=='POST'&&!quiet)sync(false);return j}catch(e){return{}}};
 const viewerId=()=>{try{return(new URLSearchParams(sessionStorage.wpLogin||'')).get('id')||''}catch(e){return''}};
 const say=m=>{try{if(typeof toast=='function')toast(m)}catch(e){}};
 const dot=()=>{if(document.getElementById('wpLive'))return;const d=document.createElement('div');d.id='wpLive';d.textContent='● Live';d.title='Other people are using WorkProof while you look: new trials arrive and hand-ins get scored.';d.style.cssText='position:fixed;left:10px;bottom:10px;z-index:50;font:600 11px system-ui,sans-serif;color:#0a7d4f;background:rgba(255,255,255,.92);border:1px solid #bfe3d2;border-radius:99px;padding:3px 9px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.12)';(document.body||document.documentElement).appendChild(d)};
 const refresh=()=>{setTimeout(()=>{try{const ae=document.activeElement;if(typeof ME!='undefined'&&ME&&!play&&!(ae&&['INPUT','SELECT','TEXTAREA'].includes(ae.tagName))&&!formDirty())load(true)}catch(e){}},400)};
-async function simPost(){const prob=await simApi('test-staff','GET','/api/problems');if(!Array.isArray(prob))return false;const have=new Set(prob.map(p=>p.draft&&p.draft.title));
- const t=POOL.find(x=>!have.has(x.title));if(!t)return false;
- const r=await simApi('test-employer','POST','/api/employer/trial',{...t,company:'Acme Utilities (test)'});const id=((r.message||'').match(/TR-T\d+/)||[])[0];if(!id)return false;
- setTimeout(async()=>{const e=await simApi('test-staff','POST','/api/escalation',{id,pass:'1'});if(e.ok){refresh();if(!demoCand('TEST-T-'+id,t.title))say('New trial open: '+t.title)}},4000);return true}
+const SITES=['Mutare plant','Bulawayo depot','Harare works','Kwekwe mine','Gweru mill','Chitungwiza site'];
+async function pickTrial(){const prob=await simApi('test-staff','GET','/api/problems');if(!Array.isArray(prob))return null;const have=new Set(prob.map(p=>p.draft&&p.draft.title));
+ for(let k=0;k<=SITES.length;k++)for(const t of POOL){const title=k?t.title+' ('+SITES[k-1]+')':t.title;if(!have.has(title))return{...t,title}}return null}
+async function postTrial(who,company){const t=await pickTrial();if(!t)return null;const r=await simApi(who,'POST','/api/employer/trial',{...t,company});const id=((r.message||'').match(/TR-T\d+/)||[])[0];return id?{id,tid:'TEST-T-'+id,title:t.title}:null}
+async function simPost(){const p=await postTrial('test-employer','Acme Utilities (test)');if(!p)return false;
+ setTimeout(async()=>{const e=await simApi('test-staff','POST','/api/escalation',{id:p.id,pass:'1'});if(e.ok){refresh();say('New trial open: '+p.title)}},4000);return true}
 async function simSubmit(){const me=viewerId();const who=['test-cand-b','test-cand','test-cand-a'].filter(x=>x!=me);
  for(const c of who.sort(()=>Math.random()-.5)){const l=await simApi(c,'GET','/api/trials');if(!l.trials)continue;
   const t=l.trials.find(x=>x.open&&!x.submitted&&/^TEST-T-TR-T\d+$/.test(x.id)&&Number(x.id.split('T').pop())>=3);if(!t)continue;
   const r=await simApi(c,'POST','/api/trial/submit',{id:t.id,text:TEXTS[Math.floor(Math.random()*TEXTS.length)](t.title)});
   if(r.ok){say('A candidate just handed in work for "'+t.title+'"');refresh();return true}}return false}
 async function simScore(){if(Date.now()-simLastScore<25000)return false;const a=await simApi('test-staff','GET','/api/assess');if(!a.submissions)return false;const now=Date.now(),me=viewerId();
- const pend=a.submissions.filter(s=>/^TEST-T-TR-T\d+$/.test(s.trial)&&!s.scores&&s.work);
+ const pend=a.submissions.filter(s=>/^TEST-T-TR-T\d+$/.test(s.trial)&&!s.scores&&s.work&&s.candidate!=me);
  for(const s of pend){if(!simSeen[s.id])simSeen[s.id]=now}
  const due=pend.filter(s=>now-simSeen[s.id]>(s.id<=18?150000:40000)).sort((x,y)=>((x.id<=18)-(y.id<=18))||(x.candidate==me?-1:0)-(y.candidate==me?-1:0)||x.id-y.id)[0];if(!due)return false;
  const score=58+Math.floor(Math.random()*36),met=score>=70?1:0;
@@ -64,16 +71,17 @@ async function simScore(){if(Date.now()-simLastScore<25000)return false;const a=
  if(!f.ok)return false;simLastScore=Date.now();
  const l=await simApi(due.candidate,'GET','/api/trials');const t=(l.trials||[]).find(x=>x.id==due.trial);const title=t?t.title:'a trial';
  say(due.candidate==me?'Your result is in for "'+title+'": '+score+'/100, verified by a person':'An assessor scored a hand-in for "'+title+'"');refresh();return true}
-async function simTick(){if(simBusy||document.hidden)return;simBusy=true;try{dot();simN++;
+async function simTick(){if(simBusy||document.hidden||guidedBusy)return;simBusy=true;try{dot();simN++;
  if((simN==1||simN%6==3)&&simPosted<POOL.length&&await simPost())simPosted++;
  else if(simN%3==1)await simSubmit();
  await simScore()}catch(e){console.warn('live',e)}finally{simBusy=false}}
 
 // ---- Guided demo moments: the first two trials an employer posts, and the first two new trials a candidate is shown.
 const role=()=>{try{return ME.role}catch(e){return''}};
-const cnt=k=>{try{return+localStorage.getItem(k)||0}catch(e){return 0}},bump=k=>{try{localStorage.setItem(k,cnt(k)+1)}catch(e){}};
+const cnt=k=>{try{return+sessionStorage.getItem(k)||0}catch(e){return 0}},bump=k=>{try{sessionStorage.setItem(k,cnt(k)+1)}catch(e){}};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-function modal(tag,title,html,buttons){return new Promise(res=>{const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;z-index:100;background:rgba(15,20,30,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif';
+async function modal(...a){while(document.getElementById('wpModal'))await wait(400);return modal0(...a)}
+function modal0(tag,title,html,buttons){return new Promise(res=>{const o=document.createElement('div');o.id='wpModal';o.style.cssText='position:fixed;inset:0;z-index:100;background:rgba(15,20,30,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif';
  const c=document.createElement('div');c.style.cssText='background:#fff;color:#1b2430;border-radius:18px;max-width:420px;width:100%;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:85vh;overflow:auto';
  c.innerHTML='<div style="display:inline-block;font:700 11px system-ui;background:#e7e9ff;color:#3b3fb5;border-radius:99px;padding:3px 9px;margin-bottom:8px">'+tag+'</div><div style="font:700 18px system-ui;margin-bottom:8px">'+title+'</div><div style="font-size:14px;line-height:1.5;color:#3a4553">'+html+'</div>';
  const bar=document.createElement('div');bar.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:16px';
@@ -81,7 +89,7 @@ function modal(tag,title,html,buttons){return new Promise(res=>{const o=document
  c.appendChild(bar);o.appendChild(c);document.body.appendChild(o)})}
 const esc=x=>String(x).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const mark=sc=>'<b style="font-size:18px">'+sc+'/100</b>';
-async function demoEmployer(msg,title){if(cnt('wp_demoE')>=2)return;bump('wp_demoE');
+async function demoEmployer(msg,title){if(cnt('wp_demoE')>=6||guidedBusy)return;bump('wp_demoE');guidedBusy=true;try{
  const id=(msg.match(/TR-T\d+/)||[])[0];if(!id)return;const tid='TEST-T-'+id;
  await modal('DEMO','Trial submitted','<b>'+esc(title)+'</b><br><br>On the real platform a person checks it first. Here it is approved in a few seconds, then candidates do the work for you, so you can see what happens next.',[['Show me','go',1]]);
  await simApi('test-staff','POST','/api/escalation',{id,pass:'1'});refresh();say('Approved. Your trial is open to candidates.');await wait(6000);
@@ -89,16 +97,134 @@ async function demoEmployer(msg,title){if(cnt('wp_demoE')>=2)return;bump('wp_dem
  await modal('DEMO',names.length+' candidates handed in','Their work is in. You see them as Candidate 1, 2, 3: never names. A person now assesses each one.<br><br>'+names.map((n,i)=>'Candidate '+(i+1)+' · <i>waiting for assessment</i>').join('<br>'),[['Wait for the marks','go',1]]);
  await wait(6000);const A=await simApi('test-staff','GET','/api/assess');const rows=[];
  for(const s of(A.submissions||[]).filter(x=>x.trial==tid)){const score=60+Math.floor(Math.random()*32);await simApi('test-staff','POST','/api/assign',{sub:s.id,assessor:'test-assessor'});const f=await simApi('test-assessor','POST','/api/finalize',{sub:s.id,score,met:score>=70?1:0});if(f.ok)rows.push(score)}
- refresh();if(rows.length)await modal('DEMO MARK','Marks are in','Assessed by a person, with bots only helping.<br><br>'+rows.map((x,i)=>'Candidate '+(i+1)+' · '+mark(x)).join('<br>')+'<br><br>Average '+mark(Math.round(rows.reduce((a,b)=>a+b,0)/rows.length)),[['Done','ok',1]])}
-function demoCand(tid,title){if(role()!='candidate'||cnt('wp_demoC')>=2)return false;bump('wp_demoC');
- (async()=>{const o=await modal('NEW TRIAL','A new trial just opened','<b>'+esc(title)+'</b><br><br>Have a look at it first.',[['Later','no'],['Open the trial','yes',1]]);if(o!='yes')return;
-  try{go('trials');await wait(700);await openTrial(tid)}catch(e){}await wait(5000);
-  const v=await modal('DEMO','Submit demo evidence','Now you have read the trial, send in some demo evidence and see how it gets marked.',[['Not now','no'],['Submit demo evidence','yes',1]]);if(v!='yes')return;
-  const r=await(await window.fetch('/api/trial/submit',{method:'POST',body:new URLSearchParams({id:tid,text:TEXTS[Math.floor(Math.random()*TEXTS.length)](title)})})).json();
-  if(!r.ok){say(r.message||'Could not hand in');return}refresh();say('Demo evidence handed in. An assessor is looking at it.');
-  await wait(25000);const me=viewerId();const A=await simApi('test-staff','GET','/api/assess');const s=(A.submissions||[]).find(x=>x.trial==tid&&x.candidate==me);if(!s)return;
-  const score=62+Math.floor(Math.random()*30);await simApi('test-staff','POST','/api/assign',{sub:s.id,assessor:'test-assessor'});const f=await simApi('test-assessor','POST','/api/finalize',{sub:s.id,score,met:score>=70?1:0});refresh();
-  if(f.ok)await modal('DEMO MARK','Your mark is in','<b>'+esc(title)+'</b><br><br>'+mark(score)+' · verified by a person.<br>It is now in your portfolio.',[['Nice','ok',1]])})();return true}
-ready.then(()=>{setTimeout(()=>{simTick();setInterval(simTick,15000)},6000)});
+ refresh();if(rows.length)await modal('DEMO MARK','Marks are in','Assessed by a person, with bots only helping.<br><br>'+rows.map((x,i)=>'Candidate '+(i+1)+' · '+mark(x)).join('<br>')+'<br><br>Average '+mark(Math.round(rows.reduce((a,b)=>a+b,0)/rows.length)),[['Done','ok',1]])}finally{guidedBusy=false}}
+let guidedBusy=false;
+const num=id=>+String(id).split('T').pop();
+async function assess(sub,score,assessor){await simApi('test-staff','POST','/api/assign',{sub,assessor:assessor||'test-assessor'});return simApi(assessor||'test-assessor','POST','/api/finalize',{sub,score,met:score>=70?1:0})}
+const TXT=t=>TEXTS[Math.floor(Math.random()*TEXTS.length)](t);
+
+// ---- Candidate flow: a new trial opens, the person reads it, hands in demo evidence, and the mark arrives.
+async function candGuided(){if(guidedBusy)return;guidedBusy=true;try{
+ const me=viewerId();const p=await postTrial('test-employer','Acme Utilities (test)');if(!p){say('No new trial available right now');return}
+ await wait(1200);await simApi('test-staff','POST','/api/escalation',{id:p.id,pass:'1'});refresh();
+ const o=await modal('NEW TRIAL','A new trial just opened','<b>'+esc(p.title)+'</b><br><br>An employer has just posted this. Have a look at it first.',[['Later','no'],['Open the trial','yes',1]]);if(o!='yes')return;
+ try{go('trials');await wait(700);await openTrial(p.tid)}catch(e){}await wait(2500);
+ const v=await modal('DEMO','Submit demo evidence','Now you have read the trial, send in some demo evidence and see how it gets marked. A person assesses it on the real platform; here it takes about 20 seconds.',[['Not now','no'],['Submit demo evidence','yes',1]]);if(v!='yes')return;
+ const r=await(await window.fetch('/api/trial/submit',{method:'POST',body:new URLSearchParams({id:p.tid,text:TXT(p.title)})})).json();
+ if(!r.ok){say(r.message||'Could not hand in');return}refresh();say('Demo evidence handed in. An assessor is looking at it.');
+ await wait(20000);const A=await simApi('test-staff','GET','/api/assess');const s=(A.submissions||[]).find(x=>x.trial==p.tid&&x.candidate==me);if(!s)return;
+ const score=66+Math.floor(Math.random()*27);const f=await assess(s.id,score);refresh();
+ if(f.ok)await modal('DEMO MARK','Your mark is in','<b>'+esc(p.title)+'</b><br><br>'+mark(score)+' · verified by a person.<br>It is now on your profile.',[['Nice','ok',1]])
+}finally{guidedBusy=false}}
+
+// ---- Employer flow: post a sample trial through the real screen; demoEmployer then plays out approval, hand-ins and marks.
+async function empGuided(){if(guidedBusy)return;const t=await pickTrial();if(!t){say('No sample trial left to post');return}
+ try{go('home')}catch(e){}
+ const r=await(await window.fetch('/api/employer/trial',{method:'POST',body:new URLSearchParams({...t,company:(typeof ME!='undefined'&&ME&&ME.name)||'Acme'})})).json();
+ if(!r.ok)say(r.message||'Could not post the sample trial')}
+async function empOffer(){if(guidedBusy)return;const v=await modal('DEMO','Welcome, employer','Want to see what happens after you post a trial? A sample one is posted for you, approved, candidates hand in work and a person marks it, all in about a minute.',[['Not now','no'],['Post a sample trial','yes',1]]);if(v=='yes')await empGuided()}
+
+// ---- The viewer's own waiting work gets marked quickly, with a pop-up (candidate: own hand-ins; employer: hand-ins on own trials)
+const firstSeen={};let scoring=false;
+async function viewerScore(){if(scoring||document.hidden||guidedBusy)return;const me=viewerId(),r=role();if(!me||(r!='candidate'&&r!='employer'))return;scoring=true;try{
+ const A=await simApi('test-staff','GET','/api/assess');if(!A.submissions)return;let own=null;
+ if(r=='employer'){const P=await simApi('test-staff','GET','/api/problems');own=new Set((Array.isArray(P)?P:[]).filter(p=>p.owner==me&&p.trialId).map(p=>p.trialId))}
+ const now=Date.now(),mine=A.submissions.filter(s=>!(s.scores>0)&&s.work&&/^TEST-T-/.test(s.trial)&&(r=='candidate'?s.candidate==me:own.has(s.trial)));
+ for(const s of mine)if(!firstSeen[s.id])firstSeen[s.id]=now;
+ const due=mine.filter(s=>now-firstSeen[s.id]>(r=='candidate'?18000:25000))[0];if(!due)return;
+ const score=64+Math.floor(Math.random()*29),f=await assess(due.id,score);if(!f.ok)return;
+ const l=await simApi(r=='candidate'?me:due.candidate,'GET','/api/trials');const t=(l.trials||[]).find(x=>x.id==due.trial);const title=t?t.title:'a trial';refresh();
+ if(r=='candidate')await modal('RESULT','Your result is in','<b>'+esc(title)+'</b><br><br>'+mark(score)+' · verified by a person.<br>It is now on your profile.',[['View my trials','go',1],['Close','ok']]).then(x=>{if(x=='go')try{go('trials')}catch(e){}});
+ else await modal('RESULT','A candidate was assessed','<b>'+esc(title)+'</b><br><br>One of your candidates was marked by a person: '+mark(score)+'.',[['OK','ok',1]])
+}catch(e){console.warn('viewerScore',e)}finally{scoring=false}}
+
+// ---- Demo button and first-visit pop-up
+let roleSince=0,lastRole='';
+function chip(){const r=role(),e=document.getElementById('wpDemo');
+ if(r!='candidate'&&r!='employer'){if(e)e.remove();roleSince=0;lastRole='';return}
+ if(lastRole!=r){lastRole=r;roleSince=Date.now()}
+ if(!e){const b=document.createElement('button');b.id='wpDemo';b.textContent='▶ Demo';b.title=r=='candidate'?'Open a new trial and send in demo evidence':'Post a sample trial and watch it get marked';
+  b.style.cssText='position:fixed;right:10px;bottom:84px;z-index:50;font:700 12px system-ui,sans-serif;color:#fff;background:#3b3fb5;border:0;border-radius:99px;padding:8px 13px;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer';
+  b.onclick=()=>{r=='candidate'||role()=='candidate'?candGuided():empGuided()};(document.body||document.documentElement).appendChild(b)}}
+async function quickTick(){try{chip();if(!role()||typeof play!='undefined'&&play)return;
+ const k='wpWelcome:'+viewerId();if(!sessionStorage.getItem(k)&&Date.now()-roleSince>4000&&!guidedBusy&&!document.hidden){sessionStorage.setItem(k,'1');if(role()=='candidate')candGuided();else empOffer();return}
+ await viewerScore()}catch(e){console.warn('quick',e)}}
+
+// ---- Starter history for new t- accounts, so nothing looks empty
+const EMP_POOL=[
+{title:'Hydraulic press creeps down overnight',industry:'Mechanical Engineering',skills:'Hydraulics; Seals; Check valves; Safe isolation',task:'A 100 tonne hydraulic press drifts down by about 15 mm overnight with the motor off and the ram parked up. The operators say it only started after the cylinder seals were replaced last month. Explain the possible causes, how you would separate cylinder seal leakage from valve leakage, and how to depressurise the system safely before opening any line.',deliverables:'1. A fault tree. 2. A step by step test to separate the causes. 3. A safe depressurising sequence.',criteria:'Separates seal and valve leakage (30). Safe release of stored pressure (30). Sensible tests (20). Practical recommendation (20).',days:'60'},
+{title:'Cooling tower fan vibrates after the gearbox was changed',industry:'Chemical and Process Engineering',skills:'Vibration; Alignment; Fans; Condition monitoring',task:'A cooling tower fan started vibrating strongly two days after its gearbox was replaced. The vibration is highest at the fan speed of 1 times running speed and the fan blades look clean. Explain the likely causes, the measurements you would take and the order you would check things in.',deliverables:'1. A ranked list of causes. 2. A measurement plan. 3. A short report with a recommendation.',criteria:'Links 1x vibration to imbalance, misalignment or looseness (35). Sensible measurement plan (30). Safe working (15). Clear report (20).',days:'60'}];
+async function seedCandidate(sid){quiet=true;try{
+ const l=await simApi(sid,'GET','/api/trials');const pick=(l.trials||[]).filter(x=>x.open&&!x.submitted&&/^TEST-T-TR-T\d+$/.test(x.id)&&num(x.id)>=3).sort((a,b)=>num(a.id)-num(b.id)).slice(0,6);
+ for(const t of pick)await simApi(sid,'POST','/api/trial/submit',{id:t.id,text:TXT(t.title)});
+ const A=await simApi('test-staff','GET','/api/assess');const mine=(A.submissions||[]).filter(s=>s.candidate==sid&&!(s.scores>0)&&/^TEST-T-/.test(s.trial)).sort((a,b)=>a.id-b.id);
+ const sc=[86,79,91,74,83];for(let i=0;i<mine.length-1&&i<sc.length;i++)await assess(mine[i].id,sc[i]);
+ pzPut(sid,[{id:'pz-label',score:88,diff:'easy',at:Date.now()-5*864e5},{id:'pz-match',score:92,diff:'easy',at:Date.now()-4*864e5},{id:'pz-seq',score:76,diff:'medium',at:Date.now()-3*864e5},{id:'pz-fault',score:81,diff:'hard',at:Date.now()-2*864e5}]);
+ achPut(sid,[{competition:'Regional Skills Challenge (demo)',placing:2,competency:'Fault diagnosis'}])
+}finally{quiet=false;sync(false)}}
+async function seedEmployer(sid,name){quiet=true;try{
+ const made=[];for(const t of EMP_POOL){const r=await simApi(sid,'POST','/api/employer/trial',{...t,company:name});const id=((r.message||'').match(/TR-T\d+/)||[])[0];if(!id)continue;await simApi('test-staff','POST','/api/escalation',{id,pass:'1'});made.push('TEST-T-'+id)}
+ const plan=[[made[0],['test-cand-a','test-cand-b','test-cand']],[made[1],['test-cand-a','test-cand-b']]];
+ for(const[tid,cs]of plan)if(tid)for(const c of cs)await simApi(c,'POST','/api/trial/submit',{id:tid,text:TXT('this trial')});
+ const A=await simApi('test-staff','GET','/api/assess');const sc={'test-cand-a':84,'test-cand-b':72,'test-cand':0};
+ const rows=(A.submissions||[]).filter(s=>made.includes(s.trial)&&!(s.scores>0)).sort((a,b)=>a.id-b.id);
+ for(const s of rows){const k=s.trial==made[0]?sc[s.candidate]:(s.candidate=='test-cand-a'?90:66);if(k)await assess(s.id,k)}
+}finally{quiet=false;sync(false)}}
+
+// ---- Sign-in: t-anything + test123 works on both sides; unknown t- names become new demo accounts
+async function demoLogin(body){
+ const p=new URLSearchParams(dec.decode(body));const typed=(p.get('id')||'').trim(),low=typed.toLowerCase();let pw=p.get('password')||'';
+ const isT=/^t-.+/.test(low),isTest=/^test-.+/.test(low);let id=typed;
+ if(isT)id='test-'+low.slice(2).replace(/[^a-z0-9._-]/g,'-');else if(isTest)id=low;
+ if((isT||isTest)&&(pw==='test123'||pw==='test1234'))pw='test1234';
+ p.set('id',id);p.set('password',pw);const nb=enc.encode(p.toString());
+ let r=call('POST','/auth/login',nb),j=await r.clone().json().catch(()=>({}));
+ const door=p.get('door')||'';
+ if(!j.ok&&isT&&pw==='test1234'&&(door==''||door=='candidate'||door=='employer')){
+  const role=door=='employer'?'employer':'candidate';
+  const c=await simApi('test-admin','POST','/auth/create',{id,name:typed,password:'test1234',role});
+  if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}}
+ if(j.ok&&jar){sessionStorage.wpLogin=dec.decode(nb);
+  if(isT&&j.me){try{if(j.me.role=='candidate'){const l=await simApi(id,'GET','/api/trials');if(!(l.trials||[]).some(x=>x.submitted))await seedCandidate(id)}
+   else if(j.me.role=='employer'){const P=await simApi('test-staff','GET','/api/problems');if(!(Array.isArray(P)?P:[]).some(x=>x.owner==id))await seedEmployer(id,j.me.name||typed)}}catch(e){console.warn('seed',e)}}
+  sync(false)}
+ return r}
+
+// ---- Profile and coach built from real hand-ins plus puzzle results, because the server keeps test records out of the profile
+const PZD={},PZK='wp_pz',ACH='wp_ach';
+const lget=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')}catch(e){return{}}};
+const pzGet=c=>lget(PZK)[c]||[],pzPut=(c,a)=>{try{const o=lget(PZK);o[c]=a;localStorage.setItem(PZK,JSON.stringify(o))}catch(e){}};
+const achGet=c=>lget(ACH)[c]||[],achPut=(c,a)=>{try{const o=lget(ACH);o[c]=a;localStorage.setItem(ACH,JSON.stringify(o))}catch(e){}};
+async function trackPuzzle(rc){try{const j=await rc.json();if(!j||!j.ok||j.message!='Scored')return;const me=viewerId(),id=(typeof play!='undefined'&&play&&play.id)||'';const f=Number(j.final);
+ const a=pzGet(me);a.push({id,score:Math.round(f<=1?f*100:f),diff:PZD[id]||'medium',at:Date.now()});pzPut(me,a)}catch(e){}}
+const JR=o=>new Response(JSON.stringify(o),{headers:{'Content-Type':'application/json'}});
+async function evidence(c){const A=await simApi('test-staff','GET','/api/assess');const subs=(A.submissions||[]).filter(s=>s.candidate==c&&/^TEST-T-/.test(s.trial)).sort((a,b)=>a.id-b.id);
+ return{done:subs.filter(s=>s.scores>0&&s.latest>0),waiting:subs.filter(s=>!(s.scores>0)),pz:pzGet(c)}}
+async function profileFor(url,r){try{const c=url.searchParams.get('c')||viewerId(),real=await r.clone().json();if(!real||!real.levels)return null;
+ const E=await evidence(c),it=(name)=>{const a=[];
+  if(name=='Knowledge')E.pz.filter(x=>x.diff=='easy').forEach(x=>a.push({s:x.score,k:'bot'}));
+  if(name=='Applied understanding')E.pz.filter(x=>x.diff!='easy').forEach(x=>a.push({s:x.score,k:'bot'}));
+  if(name=='Practical completion')E.done.forEach(x=>a.push({s:x.latest,k:'human'}));
+  if(name=='Met professional requirements')E.done.filter(x=>x.latest>=70).forEach(x=>a.push({s:x.latest,k:'human'}));return a};
+ const levels=real.levels.map(l=>{const a=it(l.name),n=a.length+l.count,sum=a.reduce((t,x)=>t+x.s,0)+l.average*l.count;
+  return{...l,count:n,average:n?sum/n:0,bot:l.bot+a.filter(x=>x.k=='bot').length,human:l.human+a.filter(x=>x.k=='human').length}});
+ const g={};E.done.forEach(x=>(g[x.competency]=g[x.competency]||{level:'Practical completion',points:[]}).points.push(x.latest));
+ E.pz.forEach(x=>{const k=x.diff=='easy'?'Knowledge checks':'Applied puzzles';(g[k]=g[k]||{level:x.diff=='easy'?'Knowledge':'Applied understanding',points:[]}).points.push(x.score)});
+ const trends=real.trends.concat(Object.entries(g).map(([competency,v])=>({competency,level:v.level,points:v.points,change:v.points.length>1?v.points[v.points.length-1]-v.points[0]:0})));
+ const out={...real,levels,trends,awaiting:real.awaiting+E.waiting.length,achievements:real.achievements.concat(achGet(c))};
+ try{if(typeof ME!='undefined'&&ME&&ME.id==c&&ME.name)out.candidate=ME.name}catch(e){}return JR(out)}catch(e){console.warn('profile',e);return null}}
+async function coachFor(url,r){try{const c=url.searchParams.get('c')||viewerId(),real=await r.clone().json();if(!real||!real.headline)return null;
+ const E=await evidence(c);if(!E.done.length&&!E.pz.length)return null;
+ const by={};E.done.forEach(x=>(by[x.competency]=by[x.competency]||[]).push(x.latest));
+ const avg=Object.entries(by).map(([k,v])=>[k,v.reduce((a,b)=>a+b,0)/v.length]);
+ const strengths=avg.filter(x=>x[1]>=80).map(x=>x[0]+': average '+Math.round(x[1])+', verified by a person'),weak=avg.filter(x=>x[1]<75);
+ const l=/^test-/.test(c)?await simApi(c,'GET','/api/trials'):{};const open=(l.trials||[]).filter(x=>x.open&&!x.submitted&&/^TEST-T-TR-T\d+$/.test(x.id));
+ const have=n=>E.pz.some(x=>(x.diff=='easy')==(n=='Knowledge'))||(n=='Practical completion'||n=='Met professional requirements')&&E.done.length>0;
+ return JR({...real,headline:E.done.length?'You have '+E.done.length+' trial result'+(E.done.length>1?'s':'')+' checked by a person'+(E.waiting.length?' and '+E.waiting.length+' waiting to be marked.':'.'):real.headline,
+  nextStep:open.length?'Open the trial "'+open[0].title+'" and hand in your work.':real.nextStep,strengths,
+  gaps:weak.map(x=>({topic:x[0],why:'Your average here is '+Math.round(x[1])+'. Another trial on this topic would show whether it is improving.',library:[]})),
+  recommended:open.slice(0,2).map(x=>({title:x.title,reason:'Open trial that matches your field.'})),
+  noEvidence:['Knowledge','Applied understanding','Practical completion','Met professional requirements'].filter(n=>!have(n))})}catch(e){console.warn('coach',e);return null}}
+ready.then(()=>{setTimeout(()=>{simTick();setInterval(simTick,15000)},6000);setInterval(quickTick,5000)});
 
 })();

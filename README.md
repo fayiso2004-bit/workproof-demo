@@ -1,6 +1,8 @@
 # WorkProof
-The real WorkProof screens with the server running inside the browser. Test accounts, password test1234:
-test-employer, test-cand-a, test-cand-b, test-cand, and at #admin: test-staff, test-assessor, test-assessor2, test-admin.
-It starts with 11 trials across the engineering fields, with hand-ins already made, some waiting and some scored.
-Guided moments: the first two trials an employer posts get a demo walk-through (approval, candidates hand in, marks). The first two new trials a candidate is shown offer "Submit demo evidence", scored about 25 seconds later. Other people also use it while you look.
+The real WorkProof screens with the server running inside the browser.
+
+Signing in (candidate or employer door): type `t-` plus any name (for example `t-sam`) and the password `test123`. A new account is created the first time and starts with finished and waiting trials, a filled profile and, for employers, trials with candidates already handed in. The old accounts (test-employer, test-cand-a, test-cand-b, test-cand) also accept `test123` (and `test1234`). Staff pages at #admin: test-staff, test-assessor, test-assessor2, test-admin with `test1234`.
+
+Pop-ups: a few seconds after sign-in a candidate sees "A new trial just opened", can open it and tap "Submit demo evidence", and the mark arrives about 20 seconds later. An employer is offered a sample trial that gets approved, handed in and marked. The purple "Demo" button (bottom right) replays this any time. Any work of yours that is waiting gets marked within about 20 seconds with a pop-up.
+
 Each phone keeps its own copy. Do not enter real data.
