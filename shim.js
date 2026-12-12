@@ -19,8 +19,15 @@ window.fetch=async(u,o={})=>{if(typeof u!='string'||!/^\/(api|auth)\//.test(u))r
  if(m=='GET'&&url.pathname=='/api/profile'&&r.ok){const x=await profileFor(url,r);if(x)return x}
  if(m=='GET'&&url.pathname=='/api/coach'&&r.ok){const x=await coachFor(url,r);if(x)return x}
  if(m=='POST'&&url.pathname=='/api/puzzle/submit'&&r.ok)trackPuzzle(r.clone());
- if(m=='GET'&&url.pathname=='/api/popups'&&r.ok){try{const L=await r.clone().json();if(Array.isArray(L)&&L.length){const keep=L.filter(x=>x.kind!='new_puzzles'),drop=L.filter(x=>x.kind=='new_puzzles').concat(keep.slice(1));
-  for(const x of drop)call('POST','/api/popup/seen',enc.encode('pack='+x.packId));if(drop.length)sync(false);return JR(keep.slice(0,1))}}catch(e){}}
+ if(m=='GET'&&url.pathname=='/api/popups'&&r.ok){try{const L=await r.clone().json();if(Array.isArray(L)&&L.length){
+  const keep=L.filter(x=>x.kind!='new_puzzles'),drop=L.filter(x=>x.kind=='new_puzzles');
+  for(const x of drop)call('POST','/api/popup/seen',enc.encode('pack='+x.packId));if(drop.length)sync(false);
+  // "Did you know" cards: none in the first 2 minutes of a session, then at most 2 in that session
+  const since=+sessionStorage.getItem('wpSince')||(sessionStorage.setItem('wpSince',Date.now()),Date.now());
+  let shown=[];try{shown=JSON.parse(sessionStorage.getItem('wpPopShown')||'[]')}catch(e){}
+  const first=keep[0];if(!first||Date.now()-since<120000)return JR([]);
+  if(!shown.includes(first.packId)){if(shown.length>=2)return JR([]);shown.push(first.packId);sessionStorage.setItem('wpPopShown',JSON.stringify(shown))}
+  return JR([first])}}catch(e){}}
  if(u.startsWith('/auth/login')&&r.ok){const t=await r.clone().text();if(jar&&!/"ok":\s*false/.test(t))sessionStorage.wpLogin=dec.decode(body)}
  if(u.startsWith('/auth/logout'))delete sessionStorage.wpLogin;
  if(m=='POST')sync(false);
@@ -111,12 +118,7 @@ async function candGuided(){if(guidedBusy)return;guidedBusy=true;try{
  await wait(1200);await simApi('test-staff','POST','/api/escalation',{id:p.id,pass:'1'});refresh();
  const o=await modal('NEW TRIAL','A new trial just opened','<b>'+esc(p.title)+'</b><br><br>An employer has just posted this. Have a look at it first.',[['Later','no'],['Open the trial','yes',1]]);if(o!='yes')return;
  try{go('trials');await wait(700);await openTrial(p.tid)}catch(e){}await wait(2500);
- const v=await modal('DEMO','Submit demo evidence','Now you have read the trial, send in some demo evidence and see how it gets marked. A person assesses it on the real platform; here it takes about 20 seconds.',[['Not now','no'],['Submit demo evidence','yes',1]]);if(v!='yes')return;
- const r=await(await window.fetch('/api/trial/submit',{method:'POST',body:new URLSearchParams({id:p.tid,text:TXT(p.title)})})).json();
- if(!r.ok){say(r.message||'Could not hand in');return}refresh();say('Demo evidence handed in. An assessor is looking at it.');
- await wait(20000);const A=await simApi('test-staff','GET','/api/assess');const s=(A.submissions||[]).find(x=>x.trial==p.tid&&x.candidate==me);if(!s)return;
- const score=66+Math.floor(Math.random()*27);const f=await assess(s.id,score);refresh();
- if(f.ok)await modal('DEMO MARK','Your mark is in','<b>'+esc(p.title)+'</b><br><br>'+mark(score)+' · verified by a person.<br>It is now on your profile.',[['Nice','ok',1]])
+ say('Read the trial, then press Hand in your work.')
 }finally{guidedBusy=false}}
 
 // ---- Employer flow: post a sample trial through the real screen; demoEmployer then plays out approval, hand-ins and marks.
@@ -140,6 +142,18 @@ async function viewerScore(){if(scoring||document.hidden||guidedBusy)return;cons
  else await modal('RESULT','A candidate was assessed','<b>'+esc(title)+'</b><br><br>One of your candidates was marked by a person: '+mark(score)+'.',[['OK','ok',1]])
 }catch(e){console.warn('viewerScore',e)}finally{scoring=false}}
 
+
+// ---- The real "Hand in your work" button: offer demo evidence there
+let lastTouch=0;['touchstart','touchmove','wheel'].forEach(e=>window.addEventListener&&window.addEventListener(e,()=>{lastTouch=Date.now()},{passive:true}));
+function patchApp(){if(typeof window.go!='function'||window.go.__wp)return;const og=window.go;
+ const g=function(k){const r=og.apply(this,arguments);for(const t of[300,900,1800])setTimeout(()=>{if(Date.now()-lastTouch>1500&&window.scrollY>0)window.scrollTo(0,0)},t);return r};g.__wp=1;window.go=g}
+function patchHandIn(){if(typeof window.submitTrial!='function'||window.submitTrial.__wp)return;const orig=window.submitTrial;
+ const w=async function(id){const box=document.getElementById('tw'),has=box&&box.value.trim().length>=20;let title='this trial';try{title=trialOpen.title||title}catch(e){}
+  const v=has?await modal('HAND IN','Hand in your work?','You can hand in only once for this trial.',[['Cancel','no'],['Hand in','yes',1]])
+   :await modal('DEMO','Submit demo evidence','Your answer box is empty. Fill it with demo evidence and hand it in, then see how it gets marked. It takes about 20 seconds here.',[['Cancel','no'],['Submit demo evidence','yes',1]]);
+  if(v!='yes')return;if(!has&&box)box.value=TXT(title);
+  const oc=window.confirm;window.confirm=()=>true;try{return await orig(id)}finally{window.confirm=oc}};w.__wp=1;window.submitTrial=w}
+
 // ---- Demo button and first-visit pop-up
 let roleSince=0,lastRole='';
 function chip(){const r=role(),e=document.getElementById('wpDemo');
@@ -148,7 +162,7 @@ function chip(){const r=role(),e=document.getElementById('wpDemo');
  if(!e){const b=document.createElement('button');b.id='wpDemo';b.textContent='▶ Demo';b.title=r=='candidate'?'Open a new trial and send in demo evidence':'Post a sample trial and watch it get marked';
   b.style.cssText='position:fixed;right:10px;bottom:84px;z-index:50;font:700 12px system-ui,sans-serif;color:#fff;background:#3b3fb5;border:0;border-radius:99px;padding:8px 13px;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer';
   b.onclick=()=>{r=='candidate'||role()=='candidate'?candGuided():empGuided()};(document.body||document.documentElement).appendChild(b)}}
-async function quickTick(){try{chip();if(!role()||typeof play!='undefined'&&play)return;
+async function quickTick(){try{chip();patchHandIn();patchApp();if(!role()||typeof play!='undefined'&&play)return;
  const k='wpWelcome:'+viewerId();if(!sessionStorage.getItem(k)&&Date.now()-roleSince>4000&&!guidedBusy&&!document.hidden){sessionStorage.setItem(k,'1');if(role()=='candidate')candGuided();else empOffer();return}
  await viewerScore()}catch(e){console.warn('quick',e)}}
 
@@ -186,7 +200,7 @@ async function demoLogin(body){
   const role=door=='employer'?'employer':'candidate';
   const c=await simApi('test-admin','POST','/auth/create',{id,name:typed,password:'test1234',role});
   if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}else return JR({ok:false,message:'Could not set up the demo account: '+(c.message||'try again')})}
- if(j.ok&&jar){sessionStorage.wpLogin=dec.decode(nb);
+ if(j.ok&&jar){sessionStorage.wpLogin=dec.decode(nb);sessionStorage.setItem('wpSince',Date.now());sessionStorage.removeItem('wpPopShown');
   if(isT&&j.me){try{if(j.me.role=='candidate'){const l=await simApi(id,'GET','/api/trials');if(!(l.trials||[]).some(x=>x.submitted))await seedCandidate(id)}
    else if(j.me.role=='employer'){const P=await simApi('test-staff','GET','/api/problems');if(!(Array.isArray(P)?P:[]).some(x=>x.owner==id))await seedEmployer(id,j.me.name||typed)}}catch(e){console.warn('seed',e)}}
   sync(false)}
