@@ -3,7 +3,7 @@
 const sync=p=>new Promise(r=>M.FS.syncfs(p,r));
 const ready=new Promise(done=>{window.Module={noInitialRun:true,onRuntimeInitialized:async()=>{M=window.Module;M.FS.mkdir('/data');M.FS.mount(M.FS.filesystems.IDBFS,{},'/data');await sync(true);
  const wipe=d=>{for(const n of M.FS.readdir(d))if(n!='.'&&n!='..'){const f=d+'/'+n;if(M.FS.isDir(M.FS.stat(f).mode)){wipe(f);M.FS.rmdir(f)}else M.FS.unlink(f)}};
- if(!M.FS.analyzePath('/data/seed.v3').exists&&window.WPSEED){wipe('/data');await 0}
+ if((!M.FS.analyzePath('/data/seed.v3').exists||!localStorage.getItem('wp_demo11'))&&window.WPSEED){wipe('/data');Object.keys(localStorage).filter(k=>k.startsWith('wp_')&&k!='wp_theme').forEach(k=>localStorage.removeItem(k));sessionStorage.clear();localStorage.setItem('wp_demo11','1');await sync(false)}
  if(!M.FS.analyzePath('/data/journal.log').exists&&window.WPSEED)for(const[f,b]of Object.entries(window.WPSEED)){M.FS.mkdirTree(('/data/'+f).replace(/\/[^/]*$/,''));M.FS.writeFile('/data/'+f,Uint8Array.from(atob(b),c=>c.charCodeAt(0)))}
  M.FS.mkdirTree('/app/web');M.FS.chdir('/app');try{M.callMain([])}catch(e){if(e!=='unwind'&&e.name!=='ExitStatus')console.error(e)}
  const s=sessionStorage.wpLogin;if(s)call('POST','/auth/login',enc.encode(s));done()}}});
@@ -67,10 +67,31 @@ const POOL=[
 {title:"Lighting circuit keeps tripping its breaker after rain",industry:"Electrical and Electronic Engineering",skills:"Earth leakage; Insulation testing; Safe isolation; Fault finding",task:"A yard lighting circuit fed through a 30 mA earth leakage breaker trips every time it rains. The lights are old fittings on poles with buried cable. Explain the likely cause, describe how you would find the faulty section without guessing, how you would test it safely, and what you would replace.",deliverables:"1. A fault finding sequence. 2. An insulation resistance test plan with expected values. 3. A safe isolation procedure. 4. A recommendation.",criteria:"Identifies moisture ingress and leakage to earth (30). Sensible section by section isolation (25). Correct test method and values (25). Safety (20).",days:"60"},
 {title:"Retaining wall: bulging after the rainy season",industry:"Civil and Structural Engineering",skills:"Retaining walls; Drainage; Soil pressure; Site inspection",task:"A 2.5 m high masonry retaining wall behind a workshop has started to bulge near the middle and white stains show at the joints. There are no weep holes and the soil behind the wall is clay. Explain what is happening, what you would measure, what temporary safety measures you would take, and what the permanent repair should include.",deliverables:"1. A site inspection note. 2. A sketch of the pressure on the wall with and without drainage. 3. A temporary safety plan. 4. A repair outline.",criteria:"Understands water pressure behind the wall (30). Measurements and monitoring (20). Temporary safety (25). Permanent drainage and repair (25).",days:"60"},
 {title:"Filter press: cake is wet and cycle time is getting longer",industry:"Chemical and Process Engineering",skills:"Filtration; Process troubleshooting; Sampling; Mass balance",task:"A plate and frame filter press dewaters a mineral slurry. Over a month the cake moisture rose from 28 to 36 percent and the cycle time grew from 70 to 105 minutes. The feed solids are the same, but the cloths were last changed 5 months ago and the feed pump pressure gauge now reads lower. Work out the likely causes, a simple mass balance of what it costs in lost throughput, and the checks you would do first.",deliverables:"1. A diagnosis with ranked causes. 2. A mass balance of one batch. 3. A check list. 4. A recommendation.",criteria:"Cloth blinding and low feed pressure considered (30). Correct mass balance (30). Sensible checks (20). Clear recommendation (20).",days:"60"}];
-const TEXTS=[
- t=>`On "${t}": first I would make the equipment safe (isolate, lock out and prove dead or depressurised). Then I list the likely causes in order of probability from the evidence in the brief and check the cheapest and most likely one first. I would record readings before and after each step so the result can be checked, and finish with a system level cause so it does not return.`,
- t=>`My answer for "${t}": the evidence points to a gradual fault that got worse after a recent change. I would confirm it with two simple measurements, compare against the normal values, and only then replace parts. Calculations are shown in the attached sheet; the action plan lists who does what and how we check that it worked.`,
- t=>`Approach to "${t}": (1) safe isolation, (2) gather facts and readings, (3) rank causes, (4) test the top cause without changing anything else, (5) fix, (6) verify under load, (7) write the maintenance change into the plan. The main cause I found was a small setting or condition that had drifted out of range, and the same thing can happen elsewhere on the site.`];
+// ---- Realistic sample evidence, one per trial: [match, answer, assessor comment]
+const EV=[
+['Mixing room',"1. Make safe: stop the agitator, isolate and lock off, prove dead. Treat the starter panel as damaged until inspected for heat marks and loose terminals.\n2. Readings: the motor takes 13 A against an 11 A nameplate (118%). The relay at 10 A trips correctly, so the fault is the load or the motor, not the relay.\n3. Likely causes: powder overdosed or poorly wetted so the mix is thicker; gearbox bearing or oil failure adding drag; a loose connection heating the panel.\n4. Checks: turn the shaft by hand, check gearbox oil level and colour, compare the dose with 5 kg, meg the motor, torque the terminals.\n5. Fire: CO2 or dry powder on live electrics, never water. Set the overload to 11 A only after the cause is fixed.","Good order of work and the overload was not simply turned up."],
+['Conveyor gearbox',"Milky oil means water in the oil. Water and the substitute grade thin the oil film, so the bearings and teeth run hot (94 C against 62 C) and whine under load.\nActions: stop at a planned break, lock out, drain and sample the oil, inspect the breather and shaft seals, check teeth and bearings through the cover, flush and refill with the specified grade.\nCost: a 4 hour planned stop is about USD 1 200; a gearbox failure of two days is over USD 9 000.\nPrevention: hold the correct oil in stock, fit a desiccant breather, record temperature weekly.","Correctly read the milky oil and costed the stop."],
+['carton sealer',"11 stops x about 6.5 min = 72 min lost per shift. The sealer cannot be judged alone: the filler (140/min) can overfill it while the palletiser (110/min) is slower than the line, so cartons back up.\nThe new carton supplier started three weeks ago, so I would log each stop for two shifts (time, carton batch, glue temperature, backup at the palletiser), then run old and new cartons side by side and measure size and board thickness.\nFive whys ends at incoming cartons not being checked against a specification.","Used the line rates well. A trial plan for the two cartons is practical."],
+['gripper',"The reed switch only shows the jaws reached a position, not that they grip firmly, so it stays on while the part slides.\nThe cell is 20% faster, so acceleration forces rose about 44% on the fast move. Rubber pads hold by friction: needed grip = m(g+a)/(2 x friction) x safety factor.\nSafe entry: stop the cell, exhaust and lock off air before reaching in. Then check pressure at the gripper during the move, inspect pads, reduce acceleration as a test. Fix with form-fit fingers or more grip pressure, and confirm over 500 cycles.","Excellent. Separates position from grip force and tests it safely."],
+['borehole pump',"One phase reads 19.8 A against about 15.2 A on the other two, an imbalance of about 18%, so the motor overheats on that phase. The relay at 18 A is above the 15.4 A nameplate and should be 15.4 A.\nSupply of 372 V is low, which raises current further, especially late afternoon.\nCauses to check in order: loose or burnt terminal, contactor contact, supply voltage imbalance, cable joint, winding fault (swap supply leads to see whether the high current follows the supply or the motor). Isolate, lock off and prove dead before touching terminals.","Right diagnosis. Add the measured voltage on all three phases."],
+['Cracked slab',"Measure first: crack width with a gauge at marked points weekly, levels across the slab to find settlement, and the wall crack. A new 2 t vibrating base on ground left damp by the burst pipe points to the soil settling under the load.\nInterim safety: tape off, watch the pump pipework for strain, stop if the width grows.\nThen: check drainage, probe or core beneath the slab, and only after the ground is stable repair the crack and give the pump its own isolated foundation.","Clear measuring order and sensible interim safety."],
+['Chlorine dosing',"Hypochlorite loses strength in heat and sun, and it releases gas that can collect in the long horizontal suction line, so the pump delivers less in the afternoon and recovers when cool.\nChecks: drop test on the pump morning and afternoon, test the solution strength, look for bubbles in the suction line.\nFix: shade and vent the tank, order smaller deliveries, shorten the suction line or use a degassing head, then log residual hourly for a week to confirm 1.0 to 1.5 mg/L. Wear goggles and gloves; keep acids away.","Waiting for assessment."],
+['press creeps down when stopped',"Possible leak paths: the pilot operated check valve seat, the new cylinder piston seals, and external fittings. The spool alone cannot cause it if the check valve seals.\nMake safe: block the ram mechanically before any work and release trapped pressure slowly.\nSeparate them: with the ram blocked, isolate the cylinder line with a rated test plug. If drift continues, it is the piston seals; if it stops, inspect the check valve for dirt and confirm the pilot line drains to tank. Check oil cleanliness, since 18 month old oil often carries the dirt that holds a seat open.","Waiting for assessment."],
+['Hydraulic press creeps down overnight',"It began after the seal change, so check the piston seals for damage or wrong fit, then the holding valve. Block the ram before any work. Cap the line at the cylinder: if it still drifts the leak is inside the cylinder, otherwise it is the valve.","Sound test to separate seal and valve."],
+['Cooling tower',"Vibration at 1x running speed after a gearbox change points to misalignment, a loose holding down bolt or imbalance. Lock off the fan, check bolts and soft foot, laser align the drive shaft, then check blade angles and tip clearance and take readings again.","Good ranked checks."],
+['compressor',"Grinders: 4 x 0.35 = 1.4 m3/min, used 40%, so 0.56 average; with the blow gun and nail guns about 0.65. Peak about 1.9 m3/min.\nChoose 1.2 m3/min free air at 8 bar (about 7.5 kW) with a 500 L receiver. That leaves margin for leaks and growth; at peak the receiver supplies the 0.7 m3/min shortfall for over a minute between 8 and 6 bar.\nEnergy: about 5.5 kW average x 2 000 h x USD 0.15 = about USD 1 650 a year. Fit an auto drain and check leaks monthly.","Assumptions are stated and the receiver is justified."],
+['crane hoist',"The brake release delay was shortened last week, so the drive and brake are no longer in step and the load creeps while neither is fully holding it.\nCorrect sequence: drive builds torque, then brake releases; on stopping, drive holds zero speed, brake closes, then torque is removed.\nRestore the old parameters, check lining wear and air gap, then prove with test lifts raised only a little, area cleared, up to rated load. Do not use the crane at full load until it passes.","Safety first and the sequence is right."],
+['bracket',"Radius of 0.5 x thickness (1 mm) is very tight for stainless, and bending along the rolling direction is the weakest way. A new sheet batch with lower elongation tips some parts into cracking.\nTest: compare mill certificates, bend samples across and along the grain at 1 mm and 2 mm radius. Change the punch radius to at least 2 mm and rotate the nesting.","Both material and process considered."],
+['cavitating',"Hot water (85 C) has a vapour pressure near 58 kPa, so little pressure margin is left. A low tank level and a blocked strainer on a 12 m suction line reduce NPSH available below what the pump needs, and it cavitates.\nNPSHa = atmospheric head + static head - vapour head - suction losses. First clean the strainer, then keep the level above one third, shorten bends or raise the tank.","Correct NPSH reasoning."],
+['wasted motion',"Biggest wastes: operator walking (about 6 km a shift), parts waiting at three points, the paint line fed from the far end, double handling and searching. Move paint next to welding, set a U shaped flow with point of use tools. Time the walk before and after.","Practical layout change."],
+['Servo axis',"Heavier tool means more inertia, so the old gains are wrong for the load and the loop oscillates at 4 Hz. Limit speed and torque, clear the area, lower the gain, then raise it in small steps while logging following error; add a notch filter only if needed.","Safe, ordered tuning."],
+['Lighting circuit',"Rain lets water into old fittings or joints and leaks current to earth, tripping the 30 mA device. Isolate and prove dead, then insulation test section by section (expect above 1 megohm) to find the wet one, and replace its seals, fitting or joint.","Good section by section method."],
+['Retaining wall',"With no weep holes, rain water builds up behind the wall in clay and adds a large sideways pressure. Keep people and loads away, monitor the bulge weekly, then add drainage with weep holes and granular backfill, and rebuild the bulged part.","Understands the water pressure."],
+['Filter press',"Blinded five month old cloths and a weaker feed pump both slow filtration. Cycle up from 70 to 105 min means a third fewer batches. Wash or change one set of cloths, check the pump impeller and pressure, and compare cake moisture.","Good causes and throughput estimate."]];
+const evFor=t=>EV.find(e=>String(t).includes(e[0]));
+const ANS=t=>{const e=evFor(t);return e?e[1]:'I made the equipment safe, gathered readings, ranked the likely causes, tested the most likely one first and checked the fix under load.'};
+const ANS_B=(t,c)=>{const a=ANS(t);return c=='test-cand-a'?a:a.split('\n').slice(0,c=='test-cand-b'?3:2).join('\n').slice(0,c=='test-cand-b'?600:380)};
+const holds=()=>{try{return JSON.parse(localStorage.getItem('wp_hold')||'[]')}catch(e){return[]}};
 const SIM_PW='password=test1234';
 let quiet=false;const simJar={},simSeen={},simStart=Date.now();let simN=0,simPosted=0,simBusy=false,simLastScore=0;
 const simApi=async(who,m,u,o)=>{await ready;const J=simJar[who]||(simJar[who]={v:''});if(!J.v){const r=call('POST','/auth/login',enc.encode('id='+who+'&'+SIM_PW),J);if(!r.ok)return{}}
@@ -88,10 +109,10 @@ async function simPost(){const p=await postTrial('test-employer','Acme Utilities
 async function simSubmit(){const me=viewerId();const who=['test-cand-b','test-cand','test-cand-a'].filter(x=>x!=me);
  for(const c of who.sort(()=>Math.random()-.5)){const l=await simApi(c,'GET','/api/trials');if(!l.trials)continue;
   const t=l.trials.find(x=>x.open&&!x.submitted&&/^TEST-T-TR-T\d+$/.test(x.id)&&Number(x.id.split('T').pop())>=3);if(!t)continue;
-  const r=await simApi(c,'POST','/api/trial/submit',{id:t.id,text:TEXTS[Math.floor(Math.random()*TEXTS.length)](t.title)});
+  const r=await simApi(c,'POST','/api/trial/submit',{id:t.id,text:ANS_B(t.title,c)});
   if(r.ok){say('A candidate just handed in work for "'+t.title+'"');refresh();return true}}return false}
 async function simScore(){if(Date.now()-simLastScore<25000)return false;const a=await simApi('test-staff','GET','/api/assess');if(!a.submissions)return false;const now=Date.now(),me=viewerId();
- const pend=a.submissions.filter(s=>/^TEST-T-TR-T\d+$/.test(s.trial)&&!s.scores&&s.work&&s.candidate!=me);
+ const pend=a.submissions.filter(s=>/^TEST-T-TR-T\d+$/.test(s.trial)&&!s.scores&&s.work&&s.candidate!=me&&!holds().includes(s.id));
  for(const s of pend){if(!simSeen[s.id])simSeen[s.id]=now}
  const due=pend.filter(s=>now-simSeen[s.id]>(s.id<=18?150000:40000)).sort((x,y)=>((x.id<=18)-(y.id<=18))||(x.candidate==me?-1:0)-(y.candidate==me?-1:0)||x.id-y.id)[0];if(!due)return false;
  const score=58+Math.floor(Math.random()*36),met=score>=70?1:0;
@@ -123,7 +144,7 @@ async function demoEmployer(msg,title){if(cnt('wp_demoE')>=6||guidedBusy)return;
  await modal('DEMO','Trial submitted','<b>'+esc(title)+'</b><br><br>On the real platform a person checks it first. Here it is approved in a few seconds, then candidates do the work for you, so you can see what happens next.',[['Show me','go',1]]);
  try{pickSec('trials')}catch(e){}
  await simApi('test-staff','POST','/api/escalation',{id,pass:'1'});refresh();say('Approved. Your trial is open to candidates.');await wait(6000);
- const names=[];for(const c of ['test-cand-a','test-cand-b','test-cand']){const t=TEXTS[Math.floor(Math.random()*TEXTS.length)](title);const r=await simApi(c,'POST','/api/trial/submit',{id:tid,text:t});if(r.ok){names.push(c);say('Candidate '+names.length+' handed in their work');refresh();await wait(4000)}}
+ const names=[];for(const c of ['test-cand-a','test-cand-b','test-cand']){const t=ANS_B(title,c);const r=await simApi(c,'POST','/api/trial/submit',{id:tid,text:t});if(r.ok){names.push(c);say('Candidate '+names.length+' handed in their work');refresh();await wait(4000)}}
  await modal('DEMO',names.length+' candidates handed in','Their work is in. You see them as Candidate 1, 2, 3: never names. A person now assesses each one.<br><br>'+names.map((n,i)=>'Candidate '+(i+1)+' · <i>waiting for assessment</i>').join('<br>'),[['Wait for the marks','go',1]]);
  await wait(6000);const A=await simApi('test-staff','GET','/api/assess');const rows=[];
  for(const s of(A.submissions||[]).filter(x=>x.trial==tid)){const score=60+Math.floor(Math.random()*32);await simApi('test-staff','POST','/api/assign',{sub:s.id,assessor:'test-assessor'});const f=await simApi('test-assessor','POST','/api/finalize',{sub:s.id,score,met:score>=70?1:0});if(f.ok)rows.push(score)}
@@ -131,7 +152,7 @@ async function demoEmployer(msg,title){if(cnt('wp_demoE')>=6||guidedBusy)return;
 let guidedBusy=false;
 const num=id=>+String(id).split('T').pop();
 async function assess(sub,score,assessor){await simApi('test-staff','POST','/api/assign',{sub,assessor:assessor||'test-assessor'});return simApi(assessor||'test-assessor','POST','/api/finalize',{sub,score,met:score>=70?1:0})}
-const TXT=t=>TEXTS[Math.floor(Math.random()*TEXTS.length)](t);
+const TXT=ANS;
 
 // ---- Candidate flow: a new trial opens, the person reads it, hands in demo evidence, and the mark arrives.
 async function candGuided(){if(guidedBusy)return;guidedBusy=true;try{
@@ -153,12 +174,14 @@ const firstSeen={};let scoring=false;
 async function viewerScore(){if(scoring||document.hidden||guidedBusy)return;const me=viewerId(),r=role();if(!me||(r!='candidate'&&r!='employer'))return;scoring=true;try{
  const A=await simApi('test-staff','GET','/api/assess');if(!A.submissions)return;let own=null;
  if(r=='employer'){const P=await simApi('test-staff','GET','/api/problems');own=new Set((Array.isArray(P)?P:[]).filter(p=>p.owner==me&&p.trialId).map(p=>p.trialId))}
- const now=Date.now(),mine=A.submissions.filter(s=>!(s.scores>0)&&s.work&&/^TEST-T-/.test(s.trial)&&(r=='candidate'?s.candidate==me:own.has(s.trial)));
+ const now=Date.now(),mine=A.submissions.filter(s=>!(s.scores>0)&&!holds().includes(s.id)&&s.work&&/^TEST-T-/.test(s.trial)&&(r=='candidate'?s.candidate==me:own.has(s.trial)));
  for(const s of mine)if(!firstSeen[s.id])firstSeen[s.id]=now;
- const due=mine.filter(s=>now-firstSeen[s.id]>(r=='candidate'?18000:25000))[0];if(!due)return;
+ const due=mine.filter(s=>now-firstSeen[s.id]>(r=='candidate'?6000:12000))[0];if(!due)return;
  const score=64+Math.floor(Math.random()*29),f=await assess(due.id,score);if(!f.ok)return;
  const l=await simApi(r=='candidate'?me:due.candidate,'GET','/api/trials');const t=(l.trials||[]).find(x=>x.id==due.trial);const title=t?t.title:'a trial';refresh();
- if(r=='candidate')await modal('RESULT','Your result is in','<b>'+esc(title)+'</b><br><br>'+mark(score)+' · verified by a person.<br>It is now on your profile.',[['View my trials','go',1],['Close','ok']]).then(x=>{if(x=='go')try{go('trials')}catch(e){}});
+ if(r=='candidate'){const x=await modal('RESULT','Your result is in','<b>'+esc(title)+'</b><br><br>'+mark(score)+' · verified by a person.<br>It is now in your portfolio.',[['See my portfolio','go'],['Next','ok',1]]);
+   if(x=='go'){try{go('candidate')}catch(e){}}
+   else{const z=await modal('PUZZLE','Now try a quick puzzle','Puzzles build the Knowledge and Applied levels in your portfolio.',[['Later','no'],['Show me the puzzle','yes',1]]);if(z=='yes'){try{go('puzzles')}catch(e){}await wait(900);pointAt('Start this puzzle','button[onclick^="startP"]')}}}
  else await modal('RESULT','A candidate was assessed','<b>'+esc(title)+'</b><br><br>One of your candidates was marked by a person: '+mark(score)+'.',[['OK','ok',1]])
 }catch(e){console.warn('viewerScore',e)}finally{scoring=false}}
 
@@ -184,17 +207,18 @@ const emptyId=id=>{const e=document.getElementById(id);return !e||e.value.trim()
 const DEMO_B={prob:'The compressed air line to our packing station loses pressure every afternoon and the machines slow down. The compressor runs all day, the receiver drain is rarely opened, and nobody has checked the line for leaks in over a year.',ch:'No spare compressor. The plant cannot stop for more than an hour at a time. Staff have no leak detection equipment.',out:'Stable pressure all shift, a leak survey with a ranked repair list, and a simple weekly check the operators can do.',con:'Budget under USD 1 500. Work must be done outside production hours. Must follow the site safety rules.'};
 const FORMS={
  submitTrial:{empty:()=>emptyId('tw'),title:'Fill in demo evidence?',msg:'Your answer box is empty. Nothing you do here is really sent anywhere. Want demo evidence filled in so you can see the whole flow?',btn:'Fill it in',
-  fill:()=>{let t='this trial';try{t=trialOpen.title||t}catch(e){}val('tw',TXT(t));val('tl','https://example.com/demo-photo-of-my-work (demo link)')},sel:()=>'button[onclick^="submitTrial"]',next:'Filled in. Now press Hand in'},
+  fill:()=>{let t='this trial';try{t=trialOpen.title||t}catch(e){}val('tw',ANS(t));val('tl','https://example.com/demo-photo-of-my-work')},sel:()=>'button[onclick^="submitTrial"]',next:'Filled in. Now press Hand in'},
  postTrialA:{empty:()=>emptyId('a_title')||emptyId('a_task'),title:'Fill in a sample trial?',msg:'The form is empty. Nothing here is really published. Want a sample trial filled in so you can see what happens next?',btn:'Fill it in',
   fill:async()=>{const t=await pickTrial();if(!t)return;val('a_title',t.title);val('a_industry',t.industry);val('a_skills',t.skills);val('a_task',t.task);val('a_del',t.deliverables);val('a_crit',t.criteria);val('a_days',t.days);if(emptyId('a_co'))val('a_co',(typeof ME!='undefined'&&ME&&ME.name)||'Acme Utilities (demo)')},sel:()=>'button[onclick="postTrialA()"]',next:'Filled in. Now press Post trial'},
  sendProblemB:{empty:()=>emptyId('b_prob'),title:'Fill in a sample problem?',msg:'The form is empty. Nothing here is really sent. Want a sample problem filled in?',btn:'Fill it in',
   fill:()=>{val('b_prob',DEMO_B.prob);val('b_ind','Mechanical Engineering');val('b_ch',DEMO_B.ch);val('b_out',DEMO_B.out);val('b_con',DEMO_B.con);if(emptyId('b_co'))val('b_co',(typeof ME!='undefined'&&ME&&ME.name)||'Acme Utilities (demo)')},sel:()=>'button[onclick="sendProblemB()"]',next:'Filled in. Now press Send problem'}};
 function patchHandIn(){for(const[n,c]of Object.entries(FORMS)){const orig=window[n];if(typeof orig!='function'||orig.__wp)continue;
- const w=async function(...a){if(c.empty()){const v=await modal('DEMO',c.title,c.msg,[['Cancel','no'],[c.btn,'yes',1]]);if(v!='yes')return;await c.fill();pointAt(c.next,c.sel());return}
+ const w=async function(...a){if(c.empty()){const v=await modal('DEMO',c.title,c.msg,[['Cancel','no'],[c.btn,'yes',1]]);if(v!='yes')return;await c.fill();const go2=await modal('DEMO','Everything is filled in','Press <b>Submit</b> to send it. In this demo nothing leaves your phone.',[['Look first','no'],['Submit','yes',1]]);
+   if(go2!='yes'){pointAt(c.next,c.sel());return}return send(a)}
   clearPill();
-  if(n=='submitTrial'){const v=await modal('HAND IN','Hand in your work?','You can hand in only once for this trial. In this demo nothing leaves your phone.',[['Cancel','no'],['Hand in','yes',1]]);if(v!='yes')return;
-   const oc=window.confirm;window.confirm=()=>true;try{return await orig.apply(this,a)}finally{window.confirm=oc}}
-  return orig.apply(this,a)};w.__wp=1;window[n]=w}}
+  if(n=='submitTrial'){const v=await modal('HAND IN','Hand in your work?','You can hand in only once for this trial. In this demo nothing leaves your phone.',[['Cancel','no'],['Hand in','yes',1]]);if(v!='yes')return}
+  return send(a)};
+  const send=async a=>{if(n!='submitTrial')return orig(...a);const oc=window.confirm;window.confirm=()=>true;try{await orig(...a)}finally{window.confirm=oc}if(typeof trialOpen!='undefined'&&trialOpen&&trialOpen.submitted!==false)say('Handed in. It is being assessed now.')};w.__wp=1;window[n]=w}}
 
 // ---- Demo button and first-visit pop-up
 let roleSince=0,lastRole='';
@@ -213,20 +237,21 @@ const EMP_POOL=[
 {title:'Hydraulic press creeps down overnight',industry:'Mechanical Engineering',skills:'Hydraulics; Seals; Check valves; Safe isolation',task:'A 100 tonne hydraulic press drifts down by about 15 mm overnight with the motor off and the ram parked up. The operators say it only started after the cylinder seals were replaced last month. Explain the possible causes, how you would separate cylinder seal leakage from valve leakage, and how to depressurise the system safely before opening any line.',deliverables:'1. A fault tree. 2. A step by step test to separate the causes. 3. A safe depressurising sequence.',criteria:'Separates seal and valve leakage (30). Safe release of stored pressure (30). Sensible tests (20). Practical recommendation (20).',days:'60'},
 {title:'Cooling tower fan vibrates after the gearbox was changed',industry:'Chemical and Process Engineering',skills:'Vibration; Alignment; Fans; Condition monitoring',task:'A cooling tower fan started vibrating strongly two days after its gearbox was replaced. The vibration is highest at the fan speed of 1 times running speed and the fan blades look clean. Explain the likely causes, the measurements you would take and the order you would check things in.',deliverables:'1. A ranked list of causes. 2. A measurement plan. 3. A short report with a recommendation.',criteria:'Links 1x vibration to imbalance, misalignment or looseness (35). Sensible measurement plan (30). Safe working (15). Clear report (20).',days:'60'}];
 async function seedCandidate(sid){quiet=true;try{
- const l=await simApi(sid,'GET','/api/trials');const pick=(l.trials||[]).filter(x=>x.open&&!x.submitted&&/^TEST-T-TR-T\d+$/.test(x.id)&&num(x.id)>=3).sort((a,b)=>num(a.id)-num(b.id)).slice(0,6);
+ const l=await simApi(sid,'GET','/api/trials');const pick=(l.trials||[]).filter(x=>x.open&&!x.submitted&&/^TEST-T-TR-T\d+$/.test(x.id)&&num(x.id)>=3).sort((a,b)=>num(a.id)-num(b.id)).slice(0,7);
  for(const t of pick)await simApi(sid,'POST','/api/trial/submit',{id:t.id,text:TXT(t.title)});
  const A=await simApi('test-staff','GET','/api/assess');const mine=(A.submissions||[]).filter(s=>s.candidate==sid&&!(s.scores>0)&&/^TEST-T-/.test(s.trial)).sort((a,b)=>a.id-b.id);
- const sc=[86,79,91,74,83];for(let i=0;i<mine.length-1&&i<sc.length;i++)await assess(mine[i].id,sc[i]);
+ const sc=[86,79,91,74,83];for(let i=0;i<mine.length-2&&i<sc.length;i++)await assess(mine[i].id,sc[i]);
+ try{localStorage.setItem('wp_hold',JSON.stringify(holds().concat(mine.slice(-2).map(s=>s.id))))}catch(e){}
  pzPut(sid,[{id:'pz-label',score:88,diff:'easy',at:Date.now()-5*864e5},{id:'pz-match',score:92,diff:'easy',at:Date.now()-4*864e5},{id:'pz-seq',score:76,diff:'medium',at:Date.now()-3*864e5},{id:'pz-fault',score:81,diff:'hard',at:Date.now()-2*864e5}]);
  achPut(sid,[{competition:'Regional Skills Challenge (demo)',placing:2,competency:'Fault diagnosis'}])
 }finally{quiet=false;sync(false)}}
 async function seedEmployer(sid,name){quiet=true;try{
  const made=[];for(const t of EMP_POOL){const r=await simApi(sid,'POST','/api/employer/trial',{...t,company:name});const id=((r.message||'').match(/TR-T\d+/)||[])[0];if(!id)continue;await simApi('test-staff','POST','/api/escalation',{id,pass:'1'});made.push('TEST-T-'+id)}
  const plan=[[made[0],['test-cand-a','test-cand-b','test-cand']],[made[1],['test-cand-a','test-cand-b']]];
- for(const[tid,cs]of plan)if(tid)for(const c of cs)await simApi(c,'POST','/api/trial/submit',{id:tid,text:TXT('this trial')});
+ for(const[tid,cs]of plan)if(tid)for(const c of cs)await simApi(c,'POST','/api/trial/submit',{id:tid,text:ANS_B(EMP_POOL[made.indexOf(tid)].title,c)});
  const A=await simApi('test-staff','GET','/api/assess');const sc={'test-cand-a':84,'test-cand-b':72,'test-cand':0};
  const rows=(A.submissions||[]).filter(s=>made.includes(s.trial)&&!(s.scores>0)).sort((a,b)=>a.id-b.id);
- for(const s of rows){const k=s.trial==made[0]?sc[s.candidate]:(s.candidate=='test-cand-a'?90:66);if(k)await assess(s.id,k)}
+ for(const s of rows){const k=s.trial==made[0]?sc[s.candidate]:(s.candidate=='test-cand-a'?90:66);if(k)await assess(s.id,k);else try{localStorage.setItem('wp_hold',JSON.stringify(holds().concat(s.id)))}catch(e){}}
 }finally{quiet=false;sync(false)}}
 
 // ---- Sign-in: t-anything + test123 works on both sides; unknown t- names become new demo accounts
@@ -243,6 +268,7 @@ async function demoLogin(body){
   const c=await simApi('test-admin','POST','/auth/create',{id,name:typed,password:'test1234',role});
   if(c.ok){r=call('POST','/auth/login',nb);j=await r.clone().json().catch(()=>({}))}else return JR({ok:false,message:'Could not set up the demo account: '+(c.message||'try again')})}
  if(j.ok&&jar){sessionStorage.wpLogin=dec.decode(nb);sessionStorage.setItem('wpSince',Date.now());sessionStorage.removeItem('wpPopShown');
+  if(isT)try{Object.keys(localStorage).filter(k=>k.startsWith('wp_gseen:')).forEach(k=>localStorage.removeItem(k));localStorage.setItem('wp_guides','on')}catch(e){}
   if(isT&&j.me){try{if(j.me.role=='candidate'){const l=await simApi(id,'GET','/api/trials');if(!(l.trials||[]).some(x=>x.submitted))await seedCandidate(id)}
    else if(j.me.role=='employer'){const P=await simApi('test-staff','GET','/api/problems');if(!(Array.isArray(P)?P:[]).some(x=>x.owner==id))await seedEmployer(id,j.me.name||typed)}}catch(e){console.warn('seed',e)}}
   sync(false)}
@@ -283,6 +309,7 @@ async function coachFor(url,r){try{const c=url.searchParams.get('c')||viewerId()
   gaps:weak.map(x=>({topic:x[0],why:'Your average here is '+Math.round(x[1])+'. Another trial on this topic would show whether it is improving.',library:[]})),
   recommended:open.slice(0,2).map(x=>({title:x.title,reason:'Open trial that matches your field.'})),
   noEvidence:['Knowledge','Applied understanding','Practical completion','Met professional requirements'].filter(n=>!have(n))})}catch(e){console.warn('coach',e);return null}}
-ready.then(()=>{setTimeout(()=>{simTick();setInterval(simTick,15000)},6000);setInterval(quickTick,5000)});
+window.wpPortfolio=async c=>{const l=await simApi(c,'GET','/api/trials'),out=[];for(const t of(l.trials||[]).filter(x=>x.submitted||x.assessed)){const d=await simApi(c,'GET','/api/trials/detail?id='+encodeURIComponent(t.id));out.push({title:t.title,work:d.myWork||'',result:d.result,comment:(evFor(t.title)||[])[2]})}return out};
+ready.then(()=>{setTimeout(()=>{simTick();setInterval(simTick,15000)},6000);setInterval(quickTick,3000)});
 
 })();
